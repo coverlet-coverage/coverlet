@@ -8,7 +8,7 @@
   </ItemGroup>
   <PropertyGroup>
     <!-- .NET 8.0 support -->
-    <MicrosoftBuildVersion>17.11.48</MicrosoftBuildVersion>
+    <MicrosoftBuildVersion>18.12.2</MicrosoftBuildVersion>
     <MicrosoftCodeAnalysisVersion Condition="'$(LEGACY)' == ''">5.12.0</MicrosoftCodeAnalysisVersion>
     <MicrosoftCodeAnalysisVersion Condition="'$(LEGACY)' != ''">5.3.0</MicrosoftCodeAnalysisVersion>
     <!-- .NET 8.0 support -->
