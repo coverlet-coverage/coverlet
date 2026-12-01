@@ -19,7 +19,7 @@
     <XunitRunnerVisualstudioVersion>4.0.1</XunitRunnerVisualstudioVersion>
     <MicrosoftTestingPlatformVersion>2.5.3</MicrosoftTestingPlatformVersion>
     <MoqVersion>4.21.0</MoqVersion>
-    <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' == ''">10.0.15</MicrosoftNETRuntimeVersion>
+    <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' == ''">11.0.0</MicrosoftNETRuntimeVersion>
     <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' != ''">9.0.23</MicrosoftNETRuntimeVersion>
   </PropertyGroup>
   <ItemGroup>
