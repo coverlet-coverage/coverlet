@@ -15,6 +15,27 @@
         "ilverify"
       ],
       "rollForward": false
+    },
+    "nbgv": {
+      "version": "3.10.94",
+      "commands": [
+        "nbgv"
+      ],
+      "rollForward": false
+    },
+    "microsoft.sbom.dotnettool": {
+      "version": "4.1.13",
+      "commands": [
+        "sbom-tool"
+      ],
+      "rollForward": false
+    },
+    "sign": {
+      "version": "0.9.1-beta.26552.4",
+      "commands": [
+        "sign"
+      ],
+      "rollForward": false
     }
   }
 }
