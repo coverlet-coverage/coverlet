@@ -236,7 +236,41 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
-    private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName)
+    [Fact]
+    public void Issue2077_AsyncLambdaAwaitUsingReturn_DoesNotReportReturnStateBranch()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2077>(async instance =>
+          {
+            Assert.Equal(1, await (Task<int>)instance.RunAsync(false));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task<int>)instance.RunAsync(true));
+            Assert.Equal(1, await (Task<int>)instance.RunNamedAsync(false));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task<int>)instance.RunNamedAsync(true));
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        var document = result.Document("Instrumentation.BranchCoverageIssues.cs");
+        foreach (string stateMachine in new[] { "<RunAsync>b__0", "<RunNamedAsync>" })
+        {
+          var decisions = document.Branches.Values.Where(branch => branch.Method.Contains(stateMachine, StringComparison.Ordinal)).ToArray();
+          Assert.Equal(2, decisions.Length);
+          Assert.All(decisions, branch => Assert.True(branch.Hits > 0));
+          AssertReportedBranchCoverageIsComplete(result, stateMachine, expectedBranches: 2);
+        }
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName, int expectedBranches = 0)
     {
       Method method = result.Modules.Values
         .SelectMany(module => module.Values)
@@ -245,7 +279,7 @@ namespace Coverlet.CoreCoverage.Tests
         .Single(entry => entry.Key.Contains(stateMachineName, StringComparison.Ordinal))
         .Value;
 
-      Assert.Empty(method.Branches);
+      Assert.Equal(expectedBranches, method.Branches.Count);
       Assert.Equal(100, CoverageSummary.CalculateBranchCoverage(method.Branches).Percent);
     }
 

@@ -137,4 +137,30 @@ namespace Coverlet.Core.CoverageSamples.Tests
       public System.Threading.Tasks.ValueTask DisposeAsync() => throw new System.InvalidOperationException("Value disposal");
     }
   }
+
+  public sealed class Issue2077
+  {
+    public async System.Threading.Tasks.Task<int> RunAsync(bool fail)
+    {
+      System.Func<System.Threading.Tasks.Task<int>> action = async () =>
+      {
+        await using var resource = new Resource();
+        if (fail) throw new System.InvalidOperationException("Lambda failure");
+        return 1;
+      };
+      return await action();
+    }
+
+    public async System.Threading.Tasks.Task<int> RunNamedAsync(bool fail)
+    {
+      await using var resource = new Resource();
+      if (fail) throw new System.InvalidOperationException("Named failure");
+      return 1;
+    }
+
+    private sealed class Resource : System.IAsyncDisposable
+    {
+      public System.Threading.Tasks.ValueTask DisposeAsync() => default;
+    }
+  }
 }
