@@ -724,14 +724,31 @@ namespace Coverlet.Core.Symbols
       }
     }
 
-    private static bool SkipGeneratedBranchesForAwaitUsing(List<Instruction> instructions, Instruction instruction)
+    private static bool SkipGeneratedBranchesForAwaitUsing(MethodDefinition methodDefinition, List<Instruction> instructions, Instruction instruction)
     {
       int currentIndex = instructions.BinarySearch(instruction, new InstructionByOffsetComparer());
 
-      return CheckForSkipDisposal(instructions, instruction, currentIndex) ||
+      return CheckForSkipDisposal(methodDefinition, instructions, instruction, currentIndex) ||
              CheckForCleanup(instructions, instruction, currentIndex);
 
-      static bool CheckForSkipDisposal(List<Instruction> instructions, Instruction instruction, int currentIndex)
+      // The compiler captures an exception thrown by the body of an "await using" in a catch-all (System.Object) handler.
+      // User-written catch blocks use a specific exception type, so they can't be mistaken for it.
+      static bool IsInSynthesizedCatchAll(MethodDefinition methodDefinition, Instruction leave)
+      {
+        foreach (ExceptionHandler handler in methodDefinition.Body.ExceptionHandlers)
+        {
+          if (handler.HandlerType == ExceptionHandlerType.Catch && handler.CatchType?.FullName == "System.Object" &&
+              handler.HandlerStart is not null && leave.Offset >= handler.HandlerStart.Offset &&
+              (handler.HandlerEnd is null || leave.Offset < handler.HandlerEnd.Offset))
+          {
+            return true;
+          }
+        }
+
+        return false;
+      }
+
+      static bool CheckForSkipDisposal(MethodDefinition methodDefinition, List<Instruction> instructions, Instruction instruction, int currentIndex)
       {
         // The async state machine generated for an "await using" contains a branch
         // that checks whether the call to DisposeAsync() needs to be skipped.
@@ -818,7 +835,8 @@ namespace Coverlet.Core.Symbols
             if ((instructions[i].OpCode == OpCodes.Leave ||
                  instructions[i].OpCode == OpCodes.Leave_S) &&
                 instructions[i - 1].OpCode == OpCodes.Stfld &&
-                IsCompilerGeneratedField(instructions[i - 1], out FieldDefinition _)
+                IsCompilerGeneratedField(instructions[i - 1], out FieldDefinition _) &&
+                IsInSynthesizedCatchAll(methodDefinition, instructions[i])
                 )
             {
               return true;
@@ -858,20 +876,46 @@ namespace Coverlet.Core.Symbols
           return false;
         }
 
-        bool sameResource = sameReceiver && checkedValue.OpCode == OpCodes.Ldfld && reload.OpCode == OpCodes.Ldflda &&
+        // Unconstrained or struct-constrained T: the resource is reloaded by address and called with "constrained. T".
+        // Class-constrained T: the resource is reloaded by value, boxed again and called without "constrained.".
+        bool sameFieldResource = sameReceiver && checkedValue.OpCode == OpCodes.Ldfld &&
           IsCompilerGeneratedField(checkedValue, out FieldDefinition checkedField) &&
-          IsCompilerGeneratedField(reload, out FieldDefinition reloadedField) && checkedField.Equals(reloadedField);
+          reload.Operand is FieldReference && IsCompilerGeneratedField(reload, out FieldDefinition reloadedField) &&
+          checkedField.Equals(reloadedField);
 
-        if (!sameResource && TryGetLocalIndex(checkedValue, isAddress: false, out int checkedIndex) &&
-            TryGetLocalIndex(reload, isAddress: true, out int reloadedIndex))
+        bool isLocalResource = TryGetLocalIndex(checkedValue, isAddress: false, out int checkedIndex);
+        bool byAddress = (sameFieldResource && reload.OpCode == OpCodes.Ldflda) ||
+          (isLocalResource && TryGetLocalIndex(reload, isAddress: true, out int addressIndex) && checkedIndex == addressIndex);
+        bool byValue = (sameFieldResource && reload.OpCode == OpCodes.Ldfld) ||
+          (isLocalResource && TryGetLocalIndex(reload, isAddress: false, out int valueIndex) && checkedIndex == valueIndex);
+
+        Instruction call;
+        if (byAddress)
         {
-          sameResource = checkedIndex == reloadedIndex;
+          Instruction constrained = reload.Next;
+          if (constrained?.OpCode != OpCodes.Constrained || !Equals(genericType, constrained.Operand))
+          {
+            return false;
+          }
+
+          call = constrained.Next;
+        }
+        else if (byValue)
+        {
+          Instruction reloadBox = reload.Next;
+          if (reloadBox?.OpCode != OpCodes.Box || !Equals(genericType, reloadBox.Operand))
+          {
+            return false;
+          }
+
+          call = reloadBox.Next;
+        }
+        else
+        {
+          return false;
         }
 
-        Instruction constrained = reload.Next;
-        Instruction call = constrained?.Next;
-        return sameResource && constrained?.OpCode == OpCodes.Constrained &&
-          Equals(genericType, constrained.Operand) && call?.OpCode == OpCodes.Callvirt &&
+        return call?.OpCode == OpCodes.Callvirt &&
           call.Operand is MethodReference method && method.DeclaringType.FullName == "System.IAsyncDisposable" &&
           method.Name == "DisposeAsync" && method.Parameters.Count == 0 && method.ReturnType.FullName == typeof(ValueTask).FullName &&
           branch.Operand is Instruction target && target.Offset > call.Offset;
@@ -1233,7 +1277,7 @@ namespace Coverlet.Core.Symbols
             if (SkipGeneratedBranchesForExceptionHandlers(methodDefinition, instruction, instructions) ||
                 SkipGeneratedBranchForExceptionRethrown(instructions, instruction) ||
                 SkipGeneratedBranchesForAwaitForeach(instructions, instruction) ||
-                SkipGeneratedBranchesForAwaitUsing(instructions, instruction) ||
+                SkipGeneratedBranchesForAwaitUsing(methodDefinition, instructions, instruction) ||
                 SkipGeneratedBranchesForAsyncTryFinally(instructions, instruction, methodDefinition))
             {
               continue;

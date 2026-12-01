@@ -206,6 +206,9 @@ namespace Coverlet.CoreCoverage.Tests
             await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunWithDecisionAsync(false));
             await (Task)instance.RunUserNullCheckAsync(false);
             await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunUserNullCheckAsync(true));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunClassConstrainedAsync());
+            await (Task)instance.RunCatchThenNullCheckAsync(false);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunCatchThenNullCheckAsync(true));
           }, persistPrepareResultToFile: pathSerialize[0]);
           return 0;
         }, [path]);
@@ -221,6 +224,11 @@ namespace Coverlet.CoreCoverage.Tests
         var userNullCheck = document.Branches.Values.Where(branch => branch.Method.Contains("<UserNullCheckAsync>", StringComparison.Ordinal)).ToArray();
         Assert.Equal(2, userNullCheck.Length);
         Assert.All(userNullCheck, branch => Assert.True(branch.Hits > 0));
+        Assert.DoesNotContain(document.Branches.Values, branch => branch.Method.Contains("<RunClassConstrainedAsync>", StringComparison.Ordinal));
+        AssertReportedBranchCoverageIsComplete(result, "<RunClassConstrainedAsync>");
+        var catchThenNullCheck = document.Branches.Values.Where(branch => branch.Method.Contains("<CatchThenNullCheckAsync>", StringComparison.Ordinal) && branch.Number == 123).ToArray();
+        Assert.Equal(2, catchThenNullCheck.Length);
+        Assert.All(catchThenNullCheck, branch => Assert.True(branch.Hits > 0));
       }
       finally
       {

@@ -99,6 +99,34 @@ namespace Coverlet.Core.CoverageSamples.Tests
       System.GC.KeepAlive(resource);
     }
 
+    public System.Threading.Tasks.Task RunClassConstrainedAsync() => RunClassConstrainedAsync<Resource>();
+
+    private static async System.Threading.Tasks.Task RunClassConstrainedAsync<T>() where T : class, System.IAsyncDisposable, new()
+    {
+      await using var resource = new T();
+    }
+
+    public System.Threading.Tasks.Task RunCatchThenNullCheckAsync(bool present) => CatchThenNullCheckAsync(present ? new Resource() : null);
+
+    private static async System.Threading.Tasks.Task CatchThenNullCheckAsync<T>(T resource) where T : System.IAsyncDisposable
+    {
+      T copy = resource;
+      int failures = 0;
+      try
+      {
+        throw new System.ArgumentException("user");
+      }
+      catch (System.ArgumentException)
+      {
+        failures = 1;
+      }
+      if (copy is not null)
+      {
+        await copy.DisposeAsync();
+      }
+      System.GC.KeepAlive(failures);
+    }
+
     public sealed class Resource : System.IAsyncDisposable
     {
       public System.Threading.Tasks.ValueTask DisposeAsync() => throw new System.InvalidOperationException("Generic disposal");
