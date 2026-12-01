@@ -724,14 +724,31 @@ namespace Coverlet.Core.Symbols
       }
     }
 
-    private static bool SkipGeneratedBranchesForAwaitUsing(List<Instruction> instructions, Instruction instruction)
+    private static bool SkipGeneratedBranchesForAwaitUsing(MethodDefinition methodDefinition, List<Instruction> instructions, Instruction instruction)
     {
       int currentIndex = instructions.BinarySearch(instruction, new InstructionByOffsetComparer());
 
-      return CheckForSkipDisposal(instructions, instruction, currentIndex) ||
+      return CheckForSkipDisposal(methodDefinition, instructions, instruction, currentIndex) ||
              CheckForCleanup(instructions, instruction, currentIndex);
 
-      static bool CheckForSkipDisposal(List<Instruction> instructions, Instruction instruction, int currentIndex)
+      // The compiler captures an exception thrown by the body of an "await using" in a catch-all (System.Object) handler.
+      // User-written catch blocks use a specific exception type, so they can't be mistaken for it.
+      static bool IsInSynthesizedCatchAll(MethodDefinition methodDefinition, Instruction leave)
+      {
+        foreach (ExceptionHandler handler in methodDefinition.Body.ExceptionHandlers)
+        {
+          if (handler.HandlerType == ExceptionHandlerType.Catch && handler.CatchType?.FullName == "System.Object" &&
+              handler.HandlerStart is not null && leave.Offset >= handler.HandlerStart.Offset &&
+              (handler.HandlerEnd is null || leave.Offset < handler.HandlerEnd.Offset))
+          {
+            return true;
+          }
+        }
+
+        return false;
+      }
+
+      static bool CheckForSkipDisposal(MethodDefinition methodDefinition, List<Instruction> instructions, Instruction instruction, int currentIndex)
       {
         // The async state machine generated for an "await using" contains a branch
         // that checks whether the call to DisposeAsync() needs to be skipped.
@@ -777,9 +794,14 @@ namespace Coverlet.Core.Symbols
           return false;
         }
 
-        bool isFollowedByDisposeAsync = false;
+        if (currentIndex < 1)
+        {
+          return false;
+        }
 
-        if (instructions[currentIndex - 1].OpCode == OpCodes.Ldfld)
+        bool isFollowedByDisposeAsync = IsGenericDisposalGuard(instruction);
+
+        if (!isFollowedByDisposeAsync && instructions[currentIndex - 1].OpCode == OpCodes.Ldfld)
         {
           if (!IsCompilerGeneratedField(instructions[currentIndex - 1], out FieldDefinition field)) return false;
 
@@ -789,47 +811,32 @@ namespace Coverlet.Core.Symbols
           {
             if (instructions[i].OpCode == OpCodes.Ldfld &&
                 IsCompilerGeneratedField(instructions[i], out FieldDefinition reloadedField) &&
-                field.Equals(reloadedField) &&
-                instructions[i + 1].OpCode == OpCodes.Callvirt &&
-                instructions[i + 1].Operand is MethodReference method &&
-                method.ReturnType.FullName == typeof(ValueTask).FullName &&
-                method.Name == "DisposeAsync")
+                field.Equals(reloadedField) && IsSupportedDisposalCall(instructions[i + 1]))
             {
               isFollowedByDisposeAsync = true;
               break;
             }
           }
         }
-        else if ((instructions[currentIndex - 1].OpCode == OpCodes.Ldloc ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_S ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_0 ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_1 ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_2 ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_3) &&
-                 (instructions[currentIndex + 1].OpCode == OpCodes.Ldloc ||
-                  instructions[currentIndex + 1].OpCode == OpCodes.Ldloc_S ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_0 ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_1 ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_2 ||
-                  instructions[currentIndex - 1].OpCode == OpCodes.Ldloc_3) &&
-                 instructions[currentIndex + 2].OpCode == OpCodes.Callvirt &&
-                 instructions[currentIndex + 2].Operand is MethodReference method &&
-                 method.ReturnType.FullName == typeof(ValueTask).FullName &&
-                 method.Name == "DisposeAsync")
+        else if (!isFollowedByDisposeAsync && currentIndex + 2 < instructions.Count &&
+                 TryGetLocalIndex(instructions[currentIndex - 1], isAddress: false, out int checkedIndex) &&
+                 TryGetLocalIndex(instructions[currentIndex + 1], isAddress: false, out int reloadedIndex) &&
+                 checkedIndex == reloadedIndex && IsSupportedDisposalCall(instructions[currentIndex + 2]))
         {
           isFollowedByDisposeAsync = true;
         }
 
         if (isFollowedByDisposeAsync)
         {
-          int minLeaveIndex = Math.Max(1, currentIndex - 4);
+          int minLeaveIndex = Math.Max(1, currentIndex - (instruction.Previous.OpCode == OpCodes.Box ? 5 : 4));
 
           for (int i = currentIndex - 1; i >= minLeaveIndex; --i)
           {
             if ((instructions[i].OpCode == OpCodes.Leave ||
                  instructions[i].OpCode == OpCodes.Leave_S) &&
                 instructions[i - 1].OpCode == OpCodes.Stfld &&
-                IsCompilerGeneratedField(instructions[i - 1], out FieldDefinition _)
+                IsCompilerGeneratedField(instructions[i - 1], out FieldDefinition _) &&
+                IsInSynthesizedCatchAll(methodDefinition, instructions[i])
                 )
             {
               return true;
@@ -838,6 +845,80 @@ namespace Coverlet.Core.Symbols
         }
 
         return false;
+      }
+
+      static bool IsSupportedDisposalCall(Instruction instruction) =>
+        instruction.OpCode == OpCodes.Callvirt && instruction.Operand is MethodReference method &&
+        method.Name == "DisposeAsync" && method.Parameters.Count == 0 &&
+        (method.ReturnType.FullName == typeof(ValueTask).FullName || method.ReturnType.FullName == typeof(Task).FullName);
+
+      static bool IsGenericDisposalGuard(Instruction branch)
+      {
+        Instruction box = branch.Previous;
+        Instruction checkedValue = box?.Previous;
+        if (box?.OpCode != OpCodes.Box || box.Operand is not GenericParameter genericType || checkedValue is null)
+        {
+          return false;
+        }
+
+        Instruction reload = branch.Next;
+        bool sameReceiver = false;
+        if (reload is not null && reload.OpCode.Code is Code.Ldarg_0 or Code.Ldarg or Code.Ldarg_S)
+        {
+          Instruction checkedReceiver = checkedValue.Previous;
+          sameReceiver = checkedReceiver is not null && checkedReceiver.OpCode == reload.OpCode &&
+            Equals(checkedReceiver.Operand, reload.Operand);
+          reload = reload.Next;
+        }
+
+        if (reload is null)
+        {
+          return false;
+        }
+
+        // Unconstrained or struct-constrained T: the resource is reloaded by address and called with "constrained. T".
+        // Class-constrained T: the resource is reloaded by value, boxed again and called without "constrained.".
+        bool sameFieldResource = sameReceiver && checkedValue.OpCode == OpCodes.Ldfld &&
+          IsCompilerGeneratedField(checkedValue, out FieldDefinition checkedField) &&
+          reload.Operand is FieldReference && IsCompilerGeneratedField(reload, out FieldDefinition reloadedField) &&
+          checkedField.Equals(reloadedField);
+
+        bool isLocalResource = TryGetLocalIndex(checkedValue, isAddress: false, out int checkedIndex);
+        bool byAddress = (sameFieldResource && reload.OpCode == OpCodes.Ldflda) ||
+          (isLocalResource && TryGetLocalIndex(reload, isAddress: true, out int addressIndex) && checkedIndex == addressIndex);
+        bool byValue = (sameFieldResource && reload.OpCode == OpCodes.Ldfld) ||
+          (isLocalResource && TryGetLocalIndex(reload, isAddress: false, out int valueIndex) && checkedIndex == valueIndex);
+
+        Instruction call;
+        if (byAddress)
+        {
+          Instruction constrained = reload.Next;
+          if (constrained?.OpCode != OpCodes.Constrained || !Equals(genericType, constrained.Operand))
+          {
+            return false;
+          }
+
+          call = constrained.Next;
+        }
+        else if (byValue)
+        {
+          Instruction reloadBox = reload.Next;
+          if (reloadBox?.OpCode != OpCodes.Box || !Equals(genericType, reloadBox.Operand))
+          {
+            return false;
+          }
+
+          call = reloadBox.Next;
+        }
+        else
+        {
+          return false;
+        }
+
+        return call?.OpCode == OpCodes.Callvirt &&
+          call.Operand is MethodReference method && method.DeclaringType.FullName == "System.IAsyncDisposable" &&
+          method.Name == "DisposeAsync" && method.Parameters.Count == 0 && method.ReturnType.FullName == typeof(ValueTask).FullName &&
+          branch.Operand is Instruction target && target.Offset > call.Offset;
       }
 
       static bool CheckForCleanup(List<Instruction> instructions, Instruction instruction, int currentIndex)
@@ -1196,7 +1277,7 @@ namespace Coverlet.Core.Symbols
             if (SkipGeneratedBranchesForExceptionHandlers(methodDefinition, instruction, instructions) ||
                 SkipGeneratedBranchForExceptionRethrown(instructions, instruction) ||
                 SkipGeneratedBranchesForAwaitForeach(instructions, instruction) ||
-                SkipGeneratedBranchesForAwaitUsing(instructions, instruction) ||
+                SkipGeneratedBranchesForAwaitUsing(methodDefinition, instructions, instruction) ||
                 SkipGeneratedBranchesForAsyncTryFinally(instructions, instruction, methodDefinition))
             {
               continue;

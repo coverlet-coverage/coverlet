@@ -155,6 +155,100 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
+    [Fact]
+    public void Issue2082_TaskReturningDisposeAsync_DoesNotReportDisposalGuard()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2082>(async instance =>
+          {
+            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunAsync());
+            Assert.Equal("Task disposal", exception.Message);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunWithDecisionAsync(true));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunWithDecisionAsync(false));
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        var document = result.Document("Instrumentation.BranchCoverageIssues.cs");
+        Assert.Contains(document.Lines.Values, line => line.Method.Contains("<RunAsync>", StringComparison.Ordinal) && line.Hits > 0);
+        Assert.DoesNotContain(document.Branches.Values, branch => branch.Method.Contains("<RunAsync>", StringComparison.Ordinal));
+        AssertReportedBranchCoverageIsComplete(result, "<RunAsync>");
+        var decisions = document.Branches.Values.Where(branch => branch.Method.Contains("<RunWithDecisionAsync>", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, decisions.Length);
+        Assert.All(decisions, branch => Assert.True(branch.Hits > 0));
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2086_GenericResource_DoesNotReportDisposalGuard()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2086>(async instance =>
+          {
+            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunAsync());
+            Assert.Equal("Generic disposal", exception.Message);
+            InvalidOperationException valueException = await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunValueTypeAsync());
+            Assert.Equal("Value disposal", valueException.Message);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunWithDecisionAsync(true));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunWithDecisionAsync(false));
+            await (Task)instance.RunUserNullCheckAsync(false);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunUserNullCheckAsync(true));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunClassConstrainedAsync());
+            await (Task)instance.RunCatchThenNullCheckAsync(false);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task)instance.RunCatchThenNullCheckAsync(true));
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        var document = result.Document("Instrumentation.BranchCoverageIssues.cs");
+        Assert.Contains(document.Lines.Values, line => line.Method.Contains("<RunGenericAsync>", StringComparison.Ordinal) && line.Hits > 0);
+        Assert.DoesNotContain(document.Branches.Values, branch => branch.Method.Contains("<RunGenericAsync>", StringComparison.Ordinal));
+        AssertReportedBranchCoverageIsComplete(result, "<RunGenericAsync>");
+        var decisions = document.Branches.Values.Where(branch => branch.Method.Contains("<RunGenericWithDecisionAsync>", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, decisions.Length);
+        Assert.All(decisions, branch => Assert.True(branch.Hits > 0));
+        var userNullCheck = document.Branches.Values.Where(branch => branch.Method.Contains("<UserNullCheckAsync>", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, userNullCheck.Length);
+        Assert.All(userNullCheck, branch => Assert.True(branch.Hits > 0));
+        Assert.DoesNotContain(document.Branches.Values, branch => branch.Method.Contains("<RunClassConstrainedAsync>", StringComparison.Ordinal));
+        AssertReportedBranchCoverageIsComplete(result, "<RunClassConstrainedAsync>");
+        var catchThenNullCheck = document.Branches.Values.Where(branch => branch.Method.Contains("<CatchThenNullCheckAsync>", StringComparison.Ordinal) && branch.Number == 123).ToArray();
+        Assert.Equal(2, catchThenNullCheck.Length);
+        Assert.All(catchThenNullCheck, branch => Assert.True(branch.Hits > 0));
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName)
+    {
+      Method method = result.Modules.Values
+        .SelectMany(module => module.Values)
+        .SelectMany(document => document.Values)
+        .SelectMany(methods => methods)
+        .Single(entry => entry.Key.Contains(stateMachineName, StringComparison.Ordinal))
+        .Value;
+
+      Assert.Empty(method.Branches);
+      Assert.Equal(100, CoverageSummary.CalculateBranchCoverage(method.Branches).Percent);
+    }
+
     private static Modules CreateIssue2084Modules(int headerLineHits, int bodyLineHits, int loopBranchHits, int exitBranchHits)
     {
       var method = new Method
