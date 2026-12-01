@@ -58,7 +58,18 @@ namespace Coverlet.Core.Symbols
 
     private static bool IsCompilerGenerated(FieldDefinition fieldDefinition)
     {
-      return fieldDefinition.DeclaringType.CustomAttributes.Any(ca => ca.AttributeType.FullName == typeof(CompilerGeneratedAttribute).FullName);
+      // State machines of lambdas are nested in a display class and only the outermost type carries the attribute
+      TypeDefinition declaringType = fieldDefinition.DeclaringType;
+      while (declaringType != null)
+      {
+        if (declaringType.CustomAttributes.Any(ca => ca.AttributeType.FullName == typeof(CompilerGeneratedAttribute).FullName))
+        {
+          return true;
+        }
+        declaringType = declaringType.DeclaringType;
+      }
+
+      return false;
     }
 
     private static bool IsCompilerGeneratedField(Instruction instruction, out FieldDefinition field)
