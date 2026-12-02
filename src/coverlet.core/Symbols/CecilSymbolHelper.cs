@@ -376,14 +376,17 @@ namespace Coverlet.Core.Symbols
           A statically typed custom awaiter has the same completion check as a framework awaiter:
 
           ldloca.s  V_awaiter                 // or ldloc for a reference awaiter
-          call      bool Awaiter::get_IsCompleted()
+          constrained. T                     // optional, for a generic awaiter
+          callvirt  bool Awaiter::get_IsCompleted()
           brtrue.s  COMPLETED                // generated branch
           ...                                // see IsAwaitSuspensionBlock
         COMPLETED:
           ldloca.s  V_awaiter                 // same local, possibly with intervening loads
-          call      Awaiter::GetResult()
+          constrained. T                     // optional
+          callvirt  Awaiter::GetResult()
 
-          Matching the completed path distinguishes the generated check from a user-written
+          Either member can be inherited, so their declaring types may differ. Matching the
+          receiver and completed path distinguishes the generated check from a user-written
           condition on IsCompleted.
       */
       if (branch.Previous?.Operand is not MethodReference getter ||
@@ -394,7 +397,7 @@ namespace Coverlet.Core.Symbols
         return false;
       }
 
-      Instruction checkedAwaiter = branch.Previous.Previous;
+      Instruction checkedAwaiter = GetReceiverLoad(branch.Previous);
       if (checkedAwaiter is null ||
           !(TryGetLocalIndex(checkedAwaiter, isAddress: true, out int checkedIndex) ||
             TryGetLocalIndex(checkedAwaiter, isAddress: false, out checkedIndex)))
@@ -405,11 +408,11 @@ namespace Coverlet.Core.Symbols
       // The completed path reloads the same awaiter and invokes GetResult, not user code.
       for (Instruction current = target; current is not null && current.Offset < target.Offset + 20; current = current.Next)
       {
+        Instruction resultReceiver = GetReceiverLoad(current);
         if (current.OpCode.Code is Code.Call or Code.Callvirt && current.Operand is MethodReference result &&
-            result.Name == "GetResult" && result.DeclaringType.FullName == getter.DeclaringType.FullName && result.Parameters.Count == 0 &&
-            current.Previous is not null &&
-            (TryGetLocalIndex(current.Previous, isAddress: true, out int resultIndex) ||
-             TryGetLocalIndex(current.Previous, isAddress: false, out resultIndex)) && resultIndex == checkedIndex)
+            result.Name == "GetResult" && result.Parameters.Count == 0 && resultReceiver is not null &&
+            (TryGetLocalIndex(resultReceiver, isAddress: true, out int resultIndex) ||
+             TryGetLocalIndex(resultReceiver, isAddress: false, out resultIndex)) && resultIndex == checkedIndex)
         {
           return true;
         }
@@ -420,6 +423,12 @@ namespace Coverlet.Core.Symbols
       }
 
       return false;
+
+      static Instruction GetReceiverLoad(Instruction call)
+      {
+        Instruction previous = call.Previous;
+        return previous?.OpCode == OpCodes.Constrained ? previous.Previous : previous;
+      }
     }
 
     private static bool IsDynamicAwaitCompletion(Instruction branch)

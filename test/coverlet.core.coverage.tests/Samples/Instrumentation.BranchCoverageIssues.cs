@@ -274,4 +274,68 @@ namespace Coverlet.Core.CoverageSamples.Tests
       public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
     }
   }
+
+  public sealed class Issue2083AwaiterInheritance
+  {
+    public async System.Threading.Tasks.Task<int> InheritedCompletionAsync() => await new CompletionDerived();
+
+    public async System.Threading.Tasks.Task<int> InheritedResultAsync() => await new ResultDerived();
+
+    public async System.Threading.Tasks.Task<int> GenericAwaiterAsync<T>(T awaiter) where T : IAwaiter => await new GenericAwaitable<T>(awaiter);
+
+    public System.Threading.Tasks.Task<int> GenericValueAsync() => GenericAwaiterAsync(new ValueAwaiter());
+
+    public System.Threading.Tasks.Task<int> GenericReferenceAsync() => GenericAwaiterAsync(new ReferenceAwaiter());
+
+    public abstract class CompletionBase : System.Runtime.CompilerServices.INotifyCompletion
+    {
+      public bool IsCompleted => true;
+      public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
+    }
+
+    public sealed class CompletionDerived : CompletionBase
+    {
+      public CompletionDerived GetAwaiter() => this;
+      public int GetResult() => 11;
+    }
+
+    public abstract class ResultBase : System.Runtime.CompilerServices.INotifyCompletion
+    {
+      public int GetResult() => 12;
+      public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
+    }
+
+    public sealed class ResultDerived : ResultBase
+    {
+      public ResultDerived GetAwaiter() => this;
+      public bool IsCompleted => true;
+    }
+
+    public interface IAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+    {
+      bool IsCompleted { get; }
+      int GetResult();
+    }
+
+    public readonly struct GenericAwaitable<T> where T : IAwaiter
+    {
+      private readonly T _awaiter;
+      public GenericAwaitable(T awaiter) => _awaiter = awaiter;
+      public T GetAwaiter() => _awaiter;
+    }
+
+    public readonly struct ValueAwaiter : IAwaiter
+    {
+      public bool IsCompleted => true;
+      public int GetResult() => 13;
+      public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
+    }
+
+    public sealed class ReferenceAwaiter : IAwaiter
+    {
+      public bool IsCompleted => true;
+      public int GetResult() => 14;
+      public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
+    }
+  }
 }

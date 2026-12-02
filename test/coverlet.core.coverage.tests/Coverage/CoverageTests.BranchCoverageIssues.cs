@@ -365,6 +365,57 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
+    [Fact]
+    public void Issue2083_InheritedAwaiterMembers_DoNotReportCompletionBranch()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2083AwaiterInheritance>(async instance =>
+          {
+            Assert.Equal(11, await (Task<int>)instance.InheritedCompletionAsync());
+            Assert.Equal(12, await (Task<int>)instance.InheritedResultAsync());
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        AssertReportedBranchCoverageIsComplete(result, "<InheritedCompletionAsync>");
+        AssertReportedBranchCoverageIsComplete(result, "<InheritedResultAsync>");
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2083_ConstrainedGenericAwaiter_DoesNotReportCompletionBranch()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2083AwaiterInheritance>(async instance =>
+          {
+            Assert.Equal(13, await (Task<int>)instance.GenericValueAsync());
+            Assert.Equal(14, await (Task<int>)instance.GenericReferenceAsync());
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        AssertReportedBranchCoverageIsComplete(result, "<GenericAwaiterAsync>");
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
     private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName, int expectedBranches = 0)
     {
       Method method = result.Modules.Values
