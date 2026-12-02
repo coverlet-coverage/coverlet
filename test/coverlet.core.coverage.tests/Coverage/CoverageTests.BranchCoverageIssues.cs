@@ -270,6 +270,152 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
+    [Fact]
+    public void Issue2079_DynamicAwait_DoesNotReportGeneratedDispatchBranches()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2079>(async instance =>
+          {
+            var completed = new TaskCompletionSource<int>();
+            completed.SetResult(1);
+            Assert.Equal(1, await (Task<int>)instance.WaitDynamicAsync(completed));
+            Assert.Equal(1, await (Task<int>)instance.WaitDynamicAsync(completed));
+            Assert.Equal(1, await (Task<int>)instance.WaitTypedAsync(completed));
+            Assert.Equal(1, await (Task<int>)instance.WaitDynamicWithDecisionAsync(completed, false));
+            Assert.Equal(-1, await (Task<int>)instance.WaitDynamicWithDecisionAsync(completed, true));
+            Assert.Equal(1, await (Task<int>)instance.DynamicConditionAsync(1));
+            Assert.Equal(0, await (Task<int>)instance.DynamicConditionAsync(0));
+            Assert.Equal(1, await (Task<int>)instance.DynamicConditionAroundAwaitAsync(false, completed.Task));
+            Assert.Equal(0, await (Task<int>)instance.DynamicConditionAroundAwaitAsync(true, completed.Task));
+
+            var pendingSource = new TaskCompletionSource<int>();
+            Task<int> pending = (Task<int>)instance.WaitDynamicAsync(pendingSource);
+            Assert.False(pending.IsCompleted);
+            pendingSource.SetResult(2);
+            Assert.Equal(2, await pending);
+
+            var notifySource = new TaskCompletionSource<int>();
+            Task<int> notifyPending = (Task<int>)instance.WaitDynamicNotifyAsync(notifySource.Task);
+            Assert.False(notifyPending.IsCompleted);
+            notifySource.SetResult(3);
+            Assert.Equal(3, await notifyPending);
+            Assert.Equal(3, await (Task<int>)instance.WaitDynamicNotifyAsync(notifySource.Task));
+            var faulted = new TaskCompletionSource<int>();
+            faulted.SetException(new InvalidOperationException("await failure"));
+            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(async () => await (Task<int>)instance.WaitDynamicAsync(faulted));
+            Assert.Equal("await failure", exception.Message);
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        AssertReportedBranchCoverageIsComplete(result, "<WaitDynamicAsync>");
+        AssertReportedBranchCoverageIsComplete(result, "<WaitTypedAsync>");
+        AssertReportedBranchCoverageIsComplete(result, "<WaitDynamicWithDecisionAsync>", expectedBranches: 2);
+        AssertReportedBranchCoverageIsComplete(result, "<DynamicConditionAsync>", expectedBranches: 2);
+        AssertReportedBranchCoverageIsComplete(result, "<DynamicConditionAroundAwaitAsync>", expectedBranches: 2);
+        AssertReportedBranchCoverageIsComplete(result, "<WaitDynamicNotifyAsync>");
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2083_CustomAwaiter_DoesNotReportGeneratedCompletionBranch()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2083>(async instance =>
+          {
+            Assert.Equal(1, await (Task<int>)instance.ReadCustomAsync());
+            Assert.Equal(1, await (Task<int>)instance.ReadValueTaskAsync());
+            var source = new TaskCompletionSource<int>();
+            Task<int> pending = (Task<int>)instance.ReadPendingCustomAsync(source.Task);
+            Assert.False(pending.IsCompleted);
+            source.SetResult(3);
+            Assert.Equal(3, await pending);
+            Assert.Equal(3, await (Task<int>)instance.ReadPendingCustomAsync(source.Task));
+            Assert.Equal(1, await (Task<int>)instance.ReadWithDecisionAsync(true));
+            Assert.Equal(2, await (Task<int>)instance.ReadWithDecisionAsync(false));
+            Assert.Equal(1, await (Task<int>)instance.ReadSameAwaiterWithDecisionAsync(true));
+            Assert.Equal(2, await (Task<int>)instance.ReadSameAwaiterWithDecisionAsync(false));
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        AssertReportedBranchCoverageIsComplete(result, "<ReadCustomAsync>");
+        AssertReportedBranchCoverageIsComplete(result, "<ReadValueTaskAsync>");
+        AssertReportedBranchCoverageIsComplete(result, "<ReadPendingCustomAsync>");
+        AssertReportedBranchCoverageIsComplete(result, "<ReadWithDecisionAsync>", expectedBranches: 2);
+        AssertReportedBranchCoverageIsComplete(result, "<ReadSameAwaiterWithDecisionAsync>", expectedBranches: 2);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2083_InheritedAwaiterMembers_DoNotReportCompletionBranch()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2083AwaiterInheritance>(async instance =>
+          {
+            Assert.Equal(11, await (Task<int>)instance.InheritedCompletionAsync());
+            Assert.Equal(12, await (Task<int>)instance.InheritedResultAsync());
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        AssertReportedBranchCoverageIsComplete(result, "<InheritedCompletionAsync>");
+        AssertReportedBranchCoverageIsComplete(result, "<InheritedResultAsync>");
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2083_ConstrainedGenericAwaiter_DoesNotReportCompletionBranch()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2083AwaiterInheritance>(async instance =>
+          {
+            Assert.Equal(13, await (Task<int>)instance.GenericValueAsync());
+            Assert.Equal(14, await (Task<int>)instance.GenericReferenceAsync());
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        AssertReportedBranchCoverageIsComplete(result, "<GenericAwaiterAsync>");
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
     private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName, int expectedBranches = 0)
     {
       Method method = result.Modules.Values
