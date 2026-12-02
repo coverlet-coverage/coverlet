@@ -24,6 +24,12 @@ categories:
   - type: "pre-exclude"
     when:
       label: "skip-changelog"
+  - type: 'version-resolver'
+    semver-increment: 'major'
+    when:
+      label: 'next-major-version'
+  - type: 'version-resolver'
+    semver-increment: 'patch'
 
 change-template: '- $TITLE @$AUTHOR (#$NUMBER)'
 change-title-escapes: '\<*_&' # You can add # and @ to disable mentions, and add ` to disable code blocks.
