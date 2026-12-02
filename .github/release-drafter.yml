@@ -2,18 +2,24 @@ name-template: 'v$RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
 categories:
   - title: '🚀 Features'
-    labels:
-      - 'feature'
-      - 'enhancement'
+    semver-increment: "minor"
+    when:
+      labels:
+        - 'feature'
+        - 'enhancement'
   - title: '🐛 Bug Fixes'
-    labels:
-      - 'test bug'
-      - 'bug'
+    semver-increment: "patch"
+    when:
+      labels:
+        - 'test bug'
+        - 'bug'
   - title: '🧰 Maintenance'
-    labels: 
-      - 'chore'
-      - 'dependencies'
-      - 'documentation'
+    semver-increment: "patch"
+    when:
+      labels:
+        - 'chore'
+        - 'dependencies'
+        - 'documentation'
 
 
 change-template: '- $TITLE @$AUTHOR (#$NUMBER)'
@@ -21,18 +27,6 @@ change-title-escapes: '\<*_&' # You can add # and @ to disable mentions, and add
 
 exclude-labels:
   - 'skip-changelog'
-
-version-resolver:
-  major:
-    labels:
-      - 'major'
-  minor:
-    labels:
-      - 'minor'
-  patch:
-    labels:
-      - 'patch'
-  default: patch
 
 autolabeler:
   - label: 'chore'
