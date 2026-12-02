@@ -338,4 +338,96 @@ namespace Coverlet.Core.CoverageSamples.Tests
       public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
     }
   }
+
+  public sealed class Issue2078
+  {
+    public int Count(int n)
+    {
+      while (n > 0)
+      {
+        n--;
+        if (n == 0)
+        {
+          break;
+        }
+      }
+      return n;
+    }
+
+    public int CountInTry(int n)
+    {
+      try
+      {
+        while (n > 0)
+        {
+          n--;
+          if (n == 0)
+          {
+            break;
+          }
+        }
+        return n;
+      }
+      finally
+      {
+        System.GC.KeepAlive(n);
+      }
+    }
+
+    public int SharedSwitch(int value)
+    {
+      switch (value)
+      {
+        case 0:
+        case 1:
+          return 10;
+        case 2:
+          return 20;
+        case 3:
+          return 30;
+        default:
+          return -1;
+      }
+    }
+
+    public int CountInCatch(int n)
+    {
+      try
+      {
+        throw new System.InvalidOperationException();
+      }
+      catch (System.InvalidOperationException)
+      {
+        while (n > 0)
+        {
+          n--;
+          if (n == 0)
+          {
+            break;
+          }
+        }
+      }
+      return n;
+    }
+
+    public int CountInFinally(int n)
+    {
+      try
+      {
+        System.GC.KeepAlive(n);
+      }
+      finally
+      {
+        while (n > 0)
+        {
+          n--;
+          if (n == 0)
+          {
+            break;
+          }
+        }
+      }
+      return n;
+    }
+  }
 }

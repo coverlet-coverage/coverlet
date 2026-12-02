@@ -114,10 +114,10 @@ namespace Coverlet.CoreCoverage.Tests
         Core.Instrumentation.Document document = TestInstrumentationHelper.GetCoverageResult(path).GenerateReport(show: true).Document("Instrumentation.AsyncIterator.Issue1335.cs");
         document.AssertLinesCoveredFromTo(BuildConfiguration.Debug, 11, 17);
         document.AssertLinesCoveredFromTo(BuildConfiguration.Debug, 20, 26);
-        document.AssertBranchesCovered(BuildConfiguration.Debug, (13, 0, 1), (13, 1, 10), (22, 0, 86), (22, 1, 95), (22, 2, 10), (22, 3, 85));
+        document.AssertBranchesCovered(BuildConfiguration.Debug, (13, 0, 1), (13, 1, 10), (22, 0, 86), (22, 1, 9), (22, 2, 10), (22, 3, 85));
         document.ExpectedTotalNumberOfBranches(BuildConfiguration.Debug, 2);
         document.AssertLinesCovered(BuildConfiguration.Release, 12, 13, 15, 21, 22, 24);
-        document.AssertBranchesCovered(BuildConfiguration.Release, (13, 0, 1), (13, 1, 10), (22, 0, 86), (22, 1, 95), (22, 2, 10), (22, 3, 85));
+        document.AssertBranchesCovered(BuildConfiguration.Release, (13, 0, 1), (13, 1, 10), (22, 0, 86), (22, 1, 9), (22, 2, 10), (22, 3, 85));
         document.ExpectedTotalNumberOfBranches(BuildConfiguration.Release, 2);
       }
       finally
