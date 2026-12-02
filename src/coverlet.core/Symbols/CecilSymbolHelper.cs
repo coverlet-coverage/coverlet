@@ -262,6 +262,320 @@ namespace Coverlet.Core.Symbols
       return false;
     }
 
+    private static bool SkipDynamicCallSiteCache(Instruction branch)
+    {
+      /*
+          Dynamic call-site initialization (Release):
+
+          ldsfld    CallSite<T> <>o__N::<>p__M
+          brtrue.s  USE_SITE
+          ...       // construct binder
+          call      CallSite<T>::Create(CallSiteBinder)
+          stsfld    CallSite<T> <>o__N::<>p__M
+        USE_SITE:
+          ...
+
+          Debug branches to initialization with brfalse and uses an unconditional branch to USE_SITE.
+          The loaded and stored fields must be the same call site.
+      */
+      if (branch.Previous?.OpCode != OpCodes.Ldsfld || branch.Previous.Operand is not FieldReference field ||
+          !field.Name.StartsWith("<>p__", StringComparison.Ordinal) ||
+          !field.DeclaringType.Name.StartsWith("<>o__", StringComparison.Ordinal) ||
+          field.FieldType is not GenericInstanceType site || site.ElementType.FullName != "System.Runtime.CompilerServices.CallSite`1" ||
+          branch.Operand is not Instruction target)
+      {
+        return false;
+      }
+
+      Instruction initialization;
+      Instruction continuation;
+      if (branch.OpCode.Code is Code.Brtrue or Code.Brtrue_S)
+      {
+        initialization = branch.Next;
+        continuation = target;
+      }
+      else if (branch.OpCode.Code is Code.Brfalse or Code.Brfalse_S &&
+               branch.Next?.OpCode.Code is Code.Br or Code.Br_S && branch.Next.Operand is Instruction jump)
+      {
+        initialization = target;
+        continuation = jump;
+      }
+      else
+      {
+        return false;
+      }
+
+      bool createsCallSite = false;
+      for (Instruction current = initialization; current is not null && current.Offset < continuation.Offset; current = current.Next)
+      {
+        if (current.OpCode == OpCodes.Call && current.Operand is MethodReference method &&
+            method.Name == "Create" && method.DeclaringType is GenericInstanceType type &&
+            type.ElementType.FullName == "System.Runtime.CompilerServices.CallSite`1")
+        {
+          createsCallSite = true;
+        }
+        if (createsCallSite && current.OpCode == OpCodes.Stsfld && current.Operand is FieldReference stored &&
+            stored.FullName == field.FullName)
+        {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    private static bool IsAwaitSuspensionBlock(Instruction branch, out Instruction target)
+    {
+      /*
+          Await completion branches over the suspension and resume paths:
+
+          brtrue.s  COMPLETED
+          ...
+          stfld     int32 <StateMachine>::<>1__state
+          ...
+          stfld     <Awaiter> <StateMachine>::<>u__N
+          ...
+          call      <Builder>::AwaitOnCompleted<...>(...) // or AwaitUnsafeOnCompleted
+          leave     EXIT
+          ...       // resume: reload awaiter and reset state
+        COMPLETED:
+          ...
+
+          Only the state store, awaiter store and continuation registration between the branch
+          and its target are required by this helper.
+      */
+      target = branch.Operand as Instruction;
+      if (branch.OpCode.Code is not (Code.Brtrue or Code.Brtrue_S) || target is null || target.Offset <= branch.Offset)
+      {
+        return false;
+      }
+
+      bool storesState = false;
+      bool storesAwaiter = false;
+      bool registersContinuation = false;
+      for (Instruction current = branch.Next; current is not null && current.Offset < target.Offset; current = current.Next)
+      {
+        if (current.OpCode == OpCodes.Stfld && current.Operand is FieldReference field)
+        {
+          storesState |= field.Name == "<>1__state";
+          storesAwaiter |= field.Name.StartsWith("<>u__", StringComparison.Ordinal);
+        }
+        if (current.OpCode == OpCodes.Call && current.Operand is GenericInstanceMethod method &&
+            method.Name is "AwaitOnCompleted" or "AwaitUnsafeOnCompleted" && method.GenericArguments.Count == 2)
+        {
+          registersContinuation = true;
+        }
+      }
+
+      return storesState && storesAwaiter && registersContinuation;
+    }
+
+    private static bool SkipCustomAwaitCompletion(Instruction branch)
+    {
+      /*
+          A statically typed custom awaiter has the same completion check as a framework awaiter:
+
+          ldloca.s  V_awaiter                 // or ldloc for a reference awaiter
+          call      bool Awaiter::get_IsCompleted()
+          brtrue.s  COMPLETED                // generated branch
+          ...                                // see IsAwaitSuspensionBlock
+        COMPLETED:
+          ldloca.s  V_awaiter                 // same local, possibly with intervening loads
+          call      Awaiter::GetResult()
+
+          Matching the completed path distinguishes the generated check from a user-written
+          condition on IsCompleted.
+      */
+      if (branch.Previous?.Operand is not MethodReference getter ||
+          branch.Previous.OpCode.Code is not (Code.Call or Code.Callvirt) || getter.Name != "get_IsCompleted" ||
+          getter.ReturnType.FullName != "System.Boolean" || getter.Parameters.Count != 0 ||
+          !IsAwaitSuspensionBlock(branch, out Instruction target))
+      {
+        return false;
+      }
+
+      Instruction checkedAwaiter = branch.Previous.Previous;
+      if (checkedAwaiter is null ||
+          !(TryGetLocalIndex(checkedAwaiter, isAddress: true, out int checkedIndex) ||
+            TryGetLocalIndex(checkedAwaiter, isAddress: false, out checkedIndex)))
+      {
+        return false;
+      }
+
+      // The completed path reloads the same awaiter and invokes GetResult, not user code.
+      for (Instruction current = target; current is not null && current.Offset < target.Offset + 20; current = current.Next)
+      {
+        if (current.OpCode.Code is Code.Call or Code.Callvirt && current.Operand is MethodReference result &&
+            result.Name == "GetResult" && result.DeclaringType.FullName == getter.DeclaringType.FullName && result.Parameters.Count == 0 &&
+            current.Previous is not null &&
+            (TryGetLocalIndex(current.Previous, isAddress: true, out int resultIndex) ||
+             TryGetLocalIndex(current.Previous, isAddress: false, out resultIndex)) && resultIndex == checkedIndex)
+        {
+          return true;
+        }
+        if (current.OpCode.FlowControl is FlowControl.Cond_Branch or FlowControl.Branch or FlowControl.Return)
+        {
+          break;
+        }
+      }
+
+      return false;
+    }
+
+    private static bool IsDynamicAwaitCompletion(Instruction branch)
+    {
+      /*
+          Dynamic await obtains and converts IsCompleted through call sites:
+
+          ldstr     "IsCompleted"
+          ...                                // initialize and invoke dynamic call sites
+          callvirt  Func<CallSite, object, bool>::Invoke(...)
+          brtrue.s  COMPLETED                // generated completion branch
+          ...                                // store state and awaiter
+          ...                                // AwaitOnCompleted<INotifyCompletion, ...>
+          ...                                // AwaitUnsafeOnCompleted<ICriticalNotifyCompletion, ...>
+          ...                                // resume path
+        COMPLETED:
+          ...                                // dynamic GetResult call site
+
+          The helper requires both continuation forms and the GetResult call site at the target.
+      */
+      if (branch.Previous?.OpCode != OpCodes.Callvirt || branch.Previous.Operand is not MethodReference invoke ||
+          invoke.Name != "Invoke" || !invoke.DeclaringType.FullName.StartsWith("System.Func`3<System.Runtime.CompilerServices.CallSite,", StringComparison.Ordinal) ||
+          !IsAwaitSuspensionBlock(branch, out Instruction target))
+      {
+        return false;
+      }
+
+      bool safe = false;
+      bool critical = false;
+      for (Instruction current = branch.Next; current is not null && current.Offset < target.Offset; current = current.Next)
+      {
+        if (current.OpCode == OpCodes.Call && current.Operand is GenericInstanceMethod method && method.GenericArguments.Count == 2)
+        {
+          safe |= method.Name == "AwaitOnCompleted" && method.GenericArguments[0].FullName == "System.Runtime.CompilerServices.INotifyCompletion";
+          critical |= method.Name == "AwaitUnsafeOnCompleted" && method.GenericArguments[0].FullName == "System.Runtime.CompilerServices.ICriticalNotifyCompletion";
+        }
+      }
+
+      if (!safe || !critical || !IsDynamicGetResultSite(target))
+      {
+        return false;
+      }
+
+      for (Instruction current = branch.Previous; current is not null; current = current.Previous)
+      {
+        if (current.OpCode == OpCodes.Ldstr && current.Operand is string name && name == "IsCompleted")
+        {
+          return true;
+        }
+        if (current.OpCode.FlowControl is FlowControl.Return or FlowControl.Throw)
+        {
+          break;
+        }
+      }
+
+      return false;
+    }
+
+    private static bool IsDynamicGetResultSite(Instruction target)
+    {
+      /*
+          The completed dynamic-await path starts by initializing the GetResult call site:
+
+        COMPLETED:
+          ldarg.0                            // present in Debug, absent in Release
+          ldsfld    CallSite<T> <>o__N::<>p__M
+          brtrue.s  USE_SITE                 // Debug uses brfalse followed by br
+          ...
+          ldstr     "GetResult"
+          ...
+          call      CallSite<T>::Create(CallSiteBinder)
+          stsfld    CallSite<T> <>o__N::<>p__M
+        USE_SITE:
+          ...
+      */
+      Instruction load = target.OpCode.Code is Code.Ldarg_0 or Code.Ldarg or Code.Ldarg_S ? target.Next : target;
+      Instruction guard = load?.Next;
+      if (load?.OpCode != OpCodes.Ldsfld || guard is null || !SkipDynamicCallSiteCache(guard))
+      {
+        return false;
+      }
+
+      Instruction initialization = guard.OpCode.Code is Code.Brtrue or Code.Brtrue_S ? guard.Next : (Instruction)guard.Operand;
+      Instruction continuation = guard.OpCode.Code is Code.Brtrue or Code.Brtrue_S ? (Instruction)guard.Operand : (Instruction)guard.Next.Operand;
+      for (Instruction current = initialization; current is not null && current.Offset < continuation.Offset; current = current.Next)
+      {
+        if (current.OpCode == OpCodes.Ldstr && current.Operand is string name && name == "GetResult")
+        {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    private static bool SkipDynamicAwaitBranch(Instruction branch)
+    {
+      /*
+          In addition to the completion branch, dynamic await selects a continuation interface:
+
+          ldloc     V_awaiter
+          isinst    System.Runtime.CompilerServices.ICriticalNotifyCompletion
+          stloc     V_critical
+          ...
+          ldloc     V_critical
+          brtrue.s  CRITICAL                 // generated interface-selection branch
+          ldloc     V_awaiter
+          castclass System.Runtime.CompilerServices.INotifyCompletion
+          ...
+          call      <Builder>::AwaitOnCompleted<INotifyCompletion, ...>(...)
+          br.s      CONTINUE
+        CRITICAL:
+          ...
+          call      <Builder>::AwaitUnsafeOnCompleted<ICriticalNotifyCompletion, ...>(...)
+
+          Both local identities must agree, and the branch must lie inside a recognized dynamic
+          await completion block. Debug may store the state machine in a local before the test.
+      */
+      if (IsDynamicAwaitCompletion(branch))
+      {
+        return true;
+      }
+
+      if (branch.OpCode.Code is not (Code.Brtrue or Code.Brtrue_S) ||
+          branch.Operand is not Instruction target || branch.Next?.Next?.OpCode != OpCodes.Castclass ||
+          branch.Next.Next.Operand is not TypeReference cast || cast.FullName != "System.Runtime.CompilerServices.INotifyCompletion")
+      {
+        return false;
+      }
+
+      if (branch.Previous is null || !TryGetLocalIndex(branch.Previous, isAddress: false, out int testedIndex) ||
+          !TryGetLocalIndex(branch.Next, isAddress: false, out int awaiterIndex))
+      {
+        return false;
+      }
+
+      bool testsCriticalAwaiter = false;
+      for (Instruction current = branch.Previous.Previous; current is not null; current = current.Previous)
+      {
+        if (current.OpCode == OpCodes.Isinst && current.Operand is TypeReference type &&
+            type.FullName == "System.Runtime.CompilerServices.ICriticalNotifyCompletion" &&
+            current.Previous is not null && TryGetLocalIndex(current.Previous, isAddress: false, out int checkedAwaiterIndex) &&
+            checkedAwaiterIndex == awaiterIndex && current.Next is not null &&
+            TryGetStoredLocalIndex(current.Next, out int storedIndex) && storedIndex == testedIndex)
+        {
+          testsCriticalAwaiter = true;
+        }
+        if (current.Operand is Instruction end && end.Offset > target.Offset && IsDynamicAwaitCompletion(current))
+        {
+          return testsCriticalAwaiter;
+        }
+      }
+
+      return false;
+    }
+
     private static bool SkipLambdaCachedField(Instruction instruction)
     {
       /*
@@ -1267,7 +1581,8 @@ namespace Coverlet.Core.Symbols
 
           if (isMoveNextInsideAsyncStateMachineProlog)
           {
-            if (SkipMoveNextPrologueBranches(instruction) || SkipIsCompleteAwaiters(instruction))
+            if (SkipMoveNextPrologueBranches(instruction) || SkipIsCompleteAwaiters(instruction) ||
+                SkipCustomAwaitCompletion(instruction) || SkipDynamicAwaitBranch(instruction) || SkipDynamicCallSiteCache(instruction))
             {
               continue;
             }
@@ -2052,6 +2367,20 @@ namespace Coverlet.Core.Symbols
 
     private static bool IsStoreLocal(Code code) =>
       code is Code.Stloc or Code.Stloc_S or Code.Stloc_0 or Code.Stloc_1 or Code.Stloc_2 or Code.Stloc_3;
+
+    private static bool TryGetStoredLocalIndex(Instruction instruction, out int index)
+    {
+      index = instruction.OpCode.Code switch
+      {
+        Code.Stloc_0 => 0,
+        Code.Stloc_1 => 1,
+        Code.Stloc_2 => 2,
+        Code.Stloc_3 => 3,
+        Code.Stloc or Code.Stloc_S when instruction.Operand is VariableDefinition variable => variable.Index,
+        _ => -1
+      };
+      return index >= 0;
+    }
 
     private static bool TryGetLocalIndex(Instruction instruction, bool isAddress, out int index)
     {

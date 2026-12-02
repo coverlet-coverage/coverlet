@@ -163,4 +163,115 @@ namespace Coverlet.Core.CoverageSamples.Tests
       public System.Threading.Tasks.ValueTask DisposeAsync() => default;
     }
   }
+
+  public sealed class Issue2079
+  {
+    public async System.Threading.Tasks.Task<int> WaitDynamicAsync(System.Threading.Tasks.TaskCompletionSource<int> source)
+    {
+      dynamic task = source.Task;
+      return (int)await task;
+    }
+
+    public async System.Threading.Tasks.Task<int> WaitTypedAsync(System.Threading.Tasks.TaskCompletionSource<int> source)
+    {
+      System.Threading.Tasks.Task<int> task = source.Task;
+      return await task;
+    }
+
+    public async System.Threading.Tasks.Task<int> WaitDynamicWithDecisionAsync(System.Threading.Tasks.TaskCompletionSource<int> source, bool negate)
+    {
+      dynamic task = source.Task;
+      int result = (int)await task;
+      if (negate)
+      {
+        return -result;
+      }
+      return result;
+    }
+
+    public async System.Threading.Tasks.Task<int> DynamicConditionAsync(dynamic value)
+    {
+      await System.Threading.Tasks.Task.Yield();
+      if (value > 0)
+      {
+        return 1;
+      }
+      return 0;
+    }
+
+    public async System.Threading.Tasks.Task<int> WaitDynamicNotifyAsync(System.Threading.Tasks.Task<int> task)
+    {
+      dynamic awaitable = new NotifyAwaiter(task);
+      return (int)await awaitable;
+    }
+
+    public async System.Threading.Tasks.Task<int> DynamicConditionAroundAwaitAsync(dynamic condition, System.Threading.Tasks.Task<int> task)
+    {
+      dynamic awaitable = task;
+      if (!condition)
+      {
+        return (int)await awaitable;
+      }
+      return 0;
+    }
+
+    public readonly struct NotifyAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+    {
+      private readonly System.Threading.Tasks.Task<int> _task;
+      public NotifyAwaiter(System.Threading.Tasks.Task<int> task) => _task = task;
+      public NotifyAwaiter GetAwaiter() => this;
+      public bool IsCompleted => _task.IsCompleted;
+      public int GetResult() => _task.GetAwaiter().GetResult();
+      public void OnCompleted(System.Action continuation) => _task.GetAwaiter().OnCompleted(continuation);
+    }
+  }
+
+  public sealed class Issue2083
+  {
+    public async System.Threading.Tasks.Task<int> ReadCustomAsync() => await new Ready();
+
+    public async System.Threading.Tasks.Task<int> ReadValueTaskAsync() => await new System.Threading.Tasks.ValueTask<int>(1);
+
+    public async System.Threading.Tasks.Task<int> ReadPendingCustomAsync(System.Threading.Tasks.Task<int> task) => await new Issue2079.NotifyAwaiter(task);
+
+    public async System.Threading.Tasks.Task<int> ReadWithDecisionAsync(bool completed)
+    {
+      var awaiter = new SelectableAwaiter(completed);
+      if (awaiter.IsCompleted)
+      {
+        return await new Ready();
+      }
+      await System.Threading.Tasks.Task.Yield();
+      return 2;
+    }
+
+    public async System.Threading.Tasks.Task<int> ReadSameAwaiterWithDecisionAsync(bool completed)
+    {
+      var awaiter = new SelectableAwaiter(completed);
+      if (awaiter.IsCompleted)
+      {
+        return await awaiter;
+      }
+      return 2;
+    }
+
+    public readonly struct Ready : System.Runtime.CompilerServices.INotifyCompletion
+    {
+      public Ready GetAwaiter() => this;
+      public bool IsCompleted => true;
+      public int GetResult() => 1;
+      public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
+    }
+
+    private readonly struct SelectableAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+    {
+      private readonly bool _completed;
+
+      public SelectableAwaiter(bool completed) => _completed = completed;
+      public SelectableAwaiter GetAwaiter() => this;
+      public bool IsCompleted => _completed;
+      public int GetResult() => 1;
+      public void OnCompleted(System.Action continuation) => throw new System.InvalidOperationException();
+    }
+  }
 }
