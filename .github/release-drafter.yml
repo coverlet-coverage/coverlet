@@ -27,7 +27,13 @@ categories:
   - type: 'version-resolver'
     semver-increment: 'major'
     when:
-      label: 'next-major-version'
+      labels:
+        - 'major'
+        - 'next-major-version'
+  - type: 'version-resolver'
+    semver-increment: 'minor'
+    when:
+      label: 'minor'
   - type: 'version-resolver'
     semver-increment: 'patch'
 
