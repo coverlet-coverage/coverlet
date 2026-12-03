@@ -416,6 +416,87 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
+    [Theory]
+    [InlineData(0, 0, 1, 0)]
+    [InlineData(1, 0, 1, 1)]
+    [InlineData(2, 0, 2, 2)]
+    [InlineData(-1, -1, 1, 0)]
+    public void Issue2078_LoopBranches_CountOnlyExecutedEdges(int input, int expectedResult, int loopEvaluations, int bodyEvaluations)
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2078>(instance =>
+          {
+            Assert.Equal(expectedResult, (int)instance.Count(input));
+            Assert.Equal(expectedResult, (int)instance.CountInTry(input));
+            Assert.Equal(expectedResult, (int)instance.CountInCatch(input));
+            Assert.Equal(expectedResult, (int)instance.CountInFinally(input));
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        var document = result.Document("Instrumentation.BranchCoverageIssues.cs");
+        foreach ((string methodName, int loopLine, int bodyLine) in new[] { ("Count", 346, 349), ("CountInTry", 361, 364), ("CountInCatch", 401, 404), ("CountInFinally", 421, 424) })
+        {
+          var method = document.Method($"System.Int32 Coverlet.Core.CoverageSamples.Tests.Issue2078::{methodName}(System.Int32)");
+          var loop = method.Branches.Values.Where(branch => branch.Number == loopLine).ToArray();
+          var body = method.Branches.Values.Where(branch => branch.Number == bodyLine).ToArray();
+          Assert.Equal(4, method.Branches.Count);
+          Assert.Equal(2, loop.Length);
+          Assert.Equal(2, body.Length);
+          Assert.Equal(loopEvaluations, loop.Sum(branch => branch.Hits));
+          Assert.Equal(bodyEvaluations, body.Sum(branch => branch.Hits));
+          Assert.Single(loop, branch => branch.Hits > 0);
+          Assert.Equal(input <= 0 ? 0 : input == 1 ? 1 : 2, body.Count(branch => branch.Hits > 0));
+          Assert.All(method.Branches.Values, branch => Assert.True(branch.IsReachable));
+          Method reported = result.Modules.Values.SelectMany(module => module.Values).SelectMany(source => source.Values)
+            .SelectMany(methods => methods).Single(entry => entry.Key == $"System.Int32 Coverlet.Core.CoverageSamples.Tests.Issue2078::{methodName}(System.Int32)").Value;
+          Assert.Equal(input <= 0 ? 25 : input == 1 ? 50 : 75, CoverageSummary.CalculateBranchCoverage(reported.Branches).Percent);
+        }
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Theory]
+    [InlineData(-1, -1, 0)]
+    [InlineData(0, 10, 1)]
+    [InlineData(1, 10, 2)]
+    [InlineData(2, 20, 3)]
+    [InlineData(3, 30, 4)]
+    public void Issue2078_SwitchWithSharedTarget_CountsOnlySelectedArm(int value, int expected, int pathTaken)
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2078>(instance =>
+          {
+            Assert.Equal(expected, (int)instance.SharedSwitch(value));
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        var method = TestInstrumentationHelper.GetCoverageResult(path).Document("Instrumentation.BranchCoverageIssues.cs")
+          .Method("System.Int32 Coverlet.Core.CoverageSamples.Tests.Issue2078::SharedSwitch(System.Int32)");
+        Assert.Equal(5, method.Branches.Count);
+        Assert.All(method.Branches.Values, branch => Assert.Equal(branch.Path == pathTaken ? 1 : 0, branch.Hits));
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
     private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName, int expectedBranches = 0)
     {
       Method method = result.Modules.Values

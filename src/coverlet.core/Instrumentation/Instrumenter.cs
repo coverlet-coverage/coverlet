@@ -796,9 +796,8 @@ namespace Coverlet.Core.Instrumentation
     /// 2) We get the sequence point of every instruction of method(start line/end line)
     /// 3) We check if current instruction is reachable and coverable
     /// 4) For every sequence point of an instruction we put load(int hint placeholder)+call opcode above current instruction
-    /// 5) We patch all jump to current instruction with first injected instruction(load)
-    /// 6) If current instruction is a target for a branch we inject again load(int hint placeholder)+call opcode above current instruction
-    /// 7) We patch all jump to current instruction with first injected instruction(load)
+    /// 5) Place branch counters on the originating edges and redirect each branch to its own counter
+    /// 6) Patch jumps and exception boundaries to the first line counter at each target
     /// </summary>
     private void InstrumentIL(MethodDefinition method)
     {
@@ -807,66 +806,13 @@ namespace Coverlet.Core.Instrumentation
       int count = processor.Body.Instructions.Count;
       IReadOnlyList<BranchPoint> branchPoints = _cecilSymbolHelper.GetBranchPoints(method);
       IDictionary<int, Instruction> targetsMap = new Dictionary<int, Instruction>();
-      // Maps (branchInstruction.Offset, path) to the first instruction of a trampoline block
-      // appended at the end of the method body. Path uniquely identifies each arm: 1 for a
-      // simple conditional taken-branch, i+1 for switch arm at index i. Keying by path (rather
-      // than target offset) ensures two switch arms that share the same target block each get
-      // their own trampoline so both ordinals are counted independently.
+      // Switch arms sharing a destination still have separate branch counters.
       IDictionary<(int branchOffset, int path), Instruction> branchRedirectMap = new Dictionary<(int, int), Instruction>();
+      var coverableOffsets = new HashSet<int>();
 
-      // Build the set of instruction offsets that are inside any exception handler region (try,
-      // catch, finally, filter). Trampolines are appended at the end of the method body, which is
-      // outside all exception handlers. IL validation rules prohibit a branch instruction inside an
-      // exception handler from jumping to code outside it, and vice versa. For those branches we
-      // fall back to the original inline counter insertion.
-      var insideExceptionHandlerOffsets = new HashSet<int>();
-      if (method.Body.HasExceptionHandlers)
-      {
-        foreach (Instruction bodyInstr in processor.Body.Instructions)
-        {
-          int off = bodyInstr.Offset;
-          foreach (ExceptionHandler eh in method.Body.ExceptionHandlers)
-          {
-            if ((eh.TryStart != null && eh.TryEnd != null &&
-                   off >= eh.TryStart.Offset && off < eh.TryEnd.Offset) ||
-                  (eh.TryStart != null && eh.TryEnd == null &&
-                   off >= eh.TryStart.Offset) ||
-                  (eh.HandlerStart != null && eh.HandlerEnd != null &&
-                   off >= eh.HandlerStart.Offset && off < eh.HandlerEnd.Offset) ||
-                  (eh.HandlerStart != null && eh.HandlerEnd == null &&
-                   off >= eh.HandlerStart.Offset) ||
-                  (eh.FilterStart != null && eh.HandlerStart != null &&
-                   off >= eh.FilterStart.Offset && off < eh.HandlerStart.Offset))
-            {
-              insideExceptionHandlerOffsets.Add(off);
-              break;
-            }
-          }
-        }
-      }
-
-      // Snapshot of original instructions before any insertions. ReplaceInstructionTarget must
-      // only iterate over these: newly-inserted counter/trampoline instructions have a stale
-      // Offset of 0 (Cecil does not recalculate offsets until OptimizeMacros), which would cause
-      // targetsMap[0] to be looked up and the trampoline's `br` to be redirected to the counter
-      // for the first original instruction instead of its intended target.
+      // Inserted instructions have stale offsets, so only rewrite original branch operands.
       List<Instruction> originalInstructions = [.. processor.Body.Instructions];
-
-      // Trampolines are appended at method end. If any exception-handler boundary is open-ended
-      // (null end marker), appending instructions extends that protected region and can pull the
-      // trampoline into a try/finally handler, yielding invalid IL in optimized loop shapes.
-      bool canUseBranchTrampolines = !method.Body.ExceptionHandlers.Any(h =>
-          (h.TryStart != null && h.TryEnd == null) ||
-          (h.HandlerStart != null && h.HandlerEnd == null));
-
-      // In optimized IL, the conditional branch for `if` can target a compiler-emitted NOP placed
-      // immediately before TryStart. Injecting a taken-branch counter before that NOP while we are
-      // forced to use inline fallback (no trampoline) can produce invalid IL in release loops.
-      // Track these offsets so we can skip only that unsafe taken-branch injection shape.
-      var offsetsImmediatelyBeforeTryStart = new HashSet<int>(
-          method.Body.ExceptionHandlers
-              .Where(h => h.TryStart?.Previous != null)
-              .Select(h => h.TryStart.Previous.Offset));
+      Dictionary<int, Instruction> originalByOffset = originalInstructions.ToDictionary(instruction => instruction.Offset);
 
       System.Collections.Immutable.ImmutableArray<ReachabilityHelper.UnreachableRange> unreachableRanges = _reachabilityHelper.FindUnreachableIL(processor.Body.Instructions, processor.Body.ExceptionHandlers);
       int currentUnreachableRangeIx = 0;
@@ -874,7 +820,6 @@ namespace Coverlet.Core.Instrumentation
       {
         Instruction currentInstruction = originalInstructions[n];
         SequencePoint sequencePoint = method.DebugInformation.GetSequencePoint(currentInstruction);
-        IEnumerable<BranchPoint> targetedBranchPoints = branchPoints.Where(p => p.EndOffset == currentInstruction.Offset);
 
         // make sure we're looking at the correct unreachable range (if any)
         int instrOffset = currentInstruction.Offset;
@@ -909,108 +854,39 @@ namespace Coverlet.Core.Instrumentation
           targetsMap.Add(currentInstruction.Offset, firstInjectedInstrumentedOpCode);
         }
 
-        foreach (BranchPoint branchTarget in targetedBranchPoints)
+        coverableOffsets.Add(currentInstruction.Offset);
+      }
+
+      // Keep edge blocks in the branch's exception region and use forward jumps so branches
+      // with values left on the stack remain valid. The default block falls through naturally.
+      foreach (IGrouping<int, BranchPoint> group in branchPoints
+          .Where(point => point.StartLine != -1 && point.Document is not null && coverableOffsets.Contains(point.EndOffset))
+          .GroupBy(point => point.Offset))
+      {
+        Instruction branch = originalByOffset[group.Key];
+        Instruction defaultLabel = Instruction.Create(OpCodes.Nop);
+        processor.InsertAfter(branch, defaultLabel);
+        Instruction defaultAnchor = defaultLabel;
+        BranchPoint defaultPath = group.FirstOrDefault(point => point.Path == 0);
+        if (defaultPath is not null)
         {
-          /*
-              * Skip branches with no sequence point reference for now.
-              * In this case for an anonymous class the compiler will dynamically create an Equals 'utility' method.
-              * The CecilSymbolHelper will create branch points with a start line of -1 and no document, which
-              * I am currently not sure how to handle.
-              */
-          if (branchTarget.StartLine == -1 || branchTarget.Document == null)
-            continue;
-
-          if (branchTarget.Path == 0)
-          {
-            // Fall-through (default) path: insert the counter inline before the target instruction.
-            // This is the path reached by sequential execution when the branch condition is not taken.
-            Instruction firstInjectedInstrumentedOpCode = AddInstrumentationCode(method, processor, currentInstruction, branchTarget);
-            if (!targetsMap.ContainsKey(currentInstruction.Offset))
-              targetsMap.Add(currentInstruction.Offset, firstInjectedInstrumentedOpCode);
-          }
-          else
-          {
-            // Taken-branch (jump) path: prefer a trampoline appended at the end of the method body
-            // so the counter fires only when the specific conditional jump is taken, not on any
-            // fall-through arrival at the same instruction from another path. This prevents the
-            // false-positive branch coverage that affected `if` without `else`.
-            //
-            // A trampoline is only useful when the jump target is ALSO reachable by sequential
-            // fall-through from the preceding instruction. When the preceding instruction is an
-            // unconditional branch, return, or throw (FlowControl.Branch/Return/Throw), the target
-            // can only be reached via the specific jump, so no false-positive is possible and
-            // inline insertion is sufficient.
-            //
-            // Trampolines also live outside all exception handler regions. A branch instruction
-            // inside an exception handler cannot jump to code outside it (and vice versa), because
-            // the CLR considers that invalid IL. When either the branch instruction or its jump
-            // target is inside an exception handler region, fall back to inline insertion.
-            bool targetReachableByFallThrough = n > 0 &&
-                originalInstructions[n - 1].OpCode.FlowControl is not
-                    (FlowControl.Branch or FlowControl.Return or FlowControl.Throw);
-
-            bool crossesExceptionBoundary =
-                insideExceptionHandlerOffsets.Contains(branchTarget.Offset) ||
-                insideExceptionHandlerOffsets.Contains(branchTarget.EndOffset);
-
-            if (!canUseBranchTrampolines || crossesExceptionBoundary || !targetReachableByFallThrough)
-            {
-              // Inline fallback: preserves valid IL. Counter is inserted before the jump target so
-              // it fires on every arrival, which may produce false-positive counts for patterns like
-              // `if` without `else` inside exception-handler regions (e.g. async state machines).
-              // When the target is the instruction immediately before TryStart and trampolines are
-              // unavailable, use a branch-local trampoline so both branch paths are still registered
-              // without injecting a taken counter at the unsafe pre-TryStart location.
-              if (!canUseBranchTrampolines && offsetsImmediatelyBeforeTryStart.Contains(currentInstruction.Offset))
-              {
-                Instruction branchInstruction = originalInstructions.FirstOrDefault(i => i.Offset == branchTarget.Offset);
-                if (branchInstruction is not null &&
-                    branchInstruction.Next is not null &&
-                    branchInstruction.Operand is Instruction)
-                {
-                  Instruction trampolineTarget = targetsMap.TryGetValue(currentInstruction.Offset, out Instruction firstCounter)
-                      ? firstCounter
-                      : currentInstruction;
-                  Instruction localTrampolineStart = AddLocalBranchTrampolineCode(method, processor, branchTarget, branchInstruction, trampolineTarget);
-#if NETSTANDARD2_0
-                  if (!branchRedirectMap.ContainsKey((branchTarget.Offset, branchTarget.Path)))
-                    branchRedirectMap.Add((branchTarget.Offset, branchTarget.Path), localTrampolineStart);
-#else
-                  branchRedirectMap.TryAdd((branchTarget.Offset, branchTarget.Path), localTrampolineStart);
-#endif
-                  continue;
-                }
-              }
-
-              Instruction firstInjectedInstrumentedOpCode = AddInstrumentationCode(method, processor, currentInstruction, branchTarget);
-              if (!targetsMap.ContainsKey(currentInstruction.Offset))
-                targetsMap.Add(currentInstruction.Offset, firstInjectedInstrumentedOpCode);
-            }
-            else
-            {
-              // Trampoline: counter is appended at end of method, only reachable via the specific
-              // conditional jump — no false positives on fall-through paths.
-              //
-              // Do not cache by target offsets here: multiple distinct branch points (for example,
-              // multiple switch arms) may jump to the same target block but must still keep their
-              // own trampoline so branch ordinals/paths remain distinct.
-              Instruction trampolineTarget = targetsMap.TryGetValue(currentInstruction.Offset, out Instruction firstCounter)
-                  ? firstCounter
-                  : currentInstruction;
-              Instruction trampolineStart = AddBranchTrampolineCode(method, processor, branchTarget, trampolineTarget);
-              // Key by (branchOffset, path) so that two switch arms that jump to the same target
-              // each get their own trampoline and their own ordinal counter.
-#if NETSTANDARD2_0
-              if (!branchRedirectMap.ContainsKey((branchTarget.Offset, branchTarget.Path)))
-                branchRedirectMap.Add((branchTarget.Offset, branchTarget.Path), trampolineStart);
-#else
-              branchRedirectMap.TryAdd((branchTarget.Offset, branchTarget.Path), trampolineStart);
-#endif
-            }
-          }
+          AddEdgeCounter(method, processor, defaultPath, ref defaultAnchor);
         }
 
+        Instruction anchor = branch;
+        foreach (BranchPoint point in group.Where(point => point.Path != 0))
+        {
+          Instruction destination = branch.Operand is Instruction single ? single : ((Instruction[])branch.Operand)[point.Path - 1];
+          Instruction counter = AddEdgeCounter(method, processor, point, ref anchor);
+          branchRedirectMap.Add((point.Offset, point.Path), counter);
+          Instruction jump = Instruction.Create(OpCodes.Br, targetsMap.TryGetValue(destination.Offset, out Instruction entry) ? entry : destination);
+          processor.InsertAfter(anchor, jump);
+          anchor = jump;
         }
+
+        Instruction skip = Instruction.Create(OpCodes.Br, defaultLabel);
+        processor.InsertAfter(branch, skip);
+      }
 
       foreach (Instruction bodyInstruction in originalInstructions)
         ReplaceInstructionTarget(bodyInstruction, targetsMap, branchRedirectMap);
@@ -1044,55 +920,6 @@ namespace Coverlet.Core.Instrumentation
       return AddInstrumentationInstructions(method, processor, instruction, _result.HitCandidates.Count - 1);
     }
 
-    private Instruction AddInstrumentationCode(MethodDefinition method, ILProcessor processor, Instruction instruction, BranchPoint branchPoint)
-    {
-      if (!_result.Documents.TryGetValue(_sourceRootTranslator.ResolveFilePath(branchPoint.Document), out Document document))
-      {
-        document = new Document
-        {
-          Path = _sourceRootTranslator.ResolveFilePath(branchPoint.Document),
-          Index = _result.Documents.Count
-        };
-        _result.Documents.Add(document.Path, document);
-      }
-
-      var key = new BranchKey(branchPoint.StartLine, (int)branchPoint.Ordinal);
-      if (!document.Branches.ContainsKey(key))
-      {
-        document.Branches.Add(
-            key,
-            new Branch
-            {
-              Number = branchPoint.StartLine,
-              Class = method.DeclaringType.FullName,
-              Method = method.FullName,
-              Offset = branchPoint.Offset,
-              EndOffset = branchPoint.EndOffset,
-              Path = branchPoint.Path,
-              Ordinal = branchPoint.Ordinal,
-              IsReachable = branchPoint.IsReachable
-            }
-        );
-
-        if (IsCompilerGenerated(method.DeclaringType))
-        {
-          if (_branchesInCompiledGeneratedClass == null)
-          {
-            _branchesInCompiledGeneratedClass = [];
-          }
-
-          if (!_branchesInCompiledGeneratedClass.Contains(method.FullName))
-          {
-            _branchesInCompiledGeneratedClass.Add(method.FullName);
-          }
-        }
-      }
-
-      _result.HitCandidates.Add(new HitCandidate(true, document.Index, branchPoint.StartLine, (int)branchPoint.Ordinal));
-
-      return AddInstrumentationInstructions(method, processor, instruction, _result.HitCandidates.Count - 1);
-    }
-
     private void EnsureCustomTrackerRecordHitMethod(MethodDefinition method)
     {
       if (_customTrackerRecordHitMethod is not null)
@@ -1117,52 +944,18 @@ namespace Coverlet.Core.Instrumentation
       _customTrackerRecordHitMethod.Parameters.Add(new ParameterDefinition("hitLocationIndex", ParameterAttributes.None, method.Module.TypeSystem.Int32));
     }
 
-    private Instruction AddBranchTrampolineCode(MethodDefinition method, ILProcessor processor, BranchPoint branchPoint, Instruction trampolineTarget)
+    private Instruction AddEdgeCounter(MethodDefinition method, ILProcessor processor, BranchPoint branchPoint, ref Instruction anchor)
     {
       RegisterBranchHitCandidate(method, branchPoint, out Document document);
-
       _result.HitCandidates.Add(new HitCandidate(true, document.Index, branchPoint.StartLine, (int)branchPoint.Ordinal));
-
       EnsureCustomTrackerRecordHitMethod(method);
 
-      // Append a self-contained trampoline block at the end of the method body:
-      //   ldc.i4  <hitEntryIndex>
-      //   call    RecordHit
-      //   br      <trampolineTarget>   ← jump to the normal entry point of the destination
-      // The trampoline is only reachable when the specific conditional jump is taken, so
-      // its counter does not fire on fall-through arrivals at the same destination.
-      var indxInstr = Instruction.Create(OpCodes.Ldc_I4, _result.HitCandidates.Count - 1);
-      var callInstr = Instruction.Create(OpCodes.Call, _customTrackerRecordHitMethod);
-      var brInstr = Instruction.Create(OpCodes.Br, trampolineTarget);
-
-      processor.Append(indxInstr);
-      processor.Append(callInstr);
-      processor.Append(brInstr);
-
-      return indxInstr;
-    }
-
-    private Instruction AddLocalBranchTrampolineCode(MethodDefinition method, ILProcessor processor, BranchPoint branchPoint,
-        Instruction branchInstruction, Instruction trampolineTarget)
-    {
-      RegisterBranchHitCandidate(method, branchPoint, out Document document);
-
-      _result.HitCandidates.Add(new HitCandidate(true, document.Index, branchPoint.StartLine, (int)branchPoint.Ordinal));
-
-      EnsureCustomTrackerRecordHitMethod(method);
-
-      Instruction fallThroughTarget = branchInstruction.Next;
-      var skipTrampolineInstr = Instruction.Create(OpCodes.Br, fallThroughTarget);
-      var indxInstr = Instruction.Create(OpCodes.Ldc_I4, _result.HitCandidates.Count - 1);
-      var callInstr = Instruction.Create(OpCodes.Call, _customTrackerRecordHitMethod);
-      var brInstr = Instruction.Create(OpCodes.Br, trampolineTarget);
-
-      processor.InsertBefore(fallThroughTarget, brInstr);
-      processor.InsertBefore(brInstr, callInstr);
-      processor.InsertBefore(callInstr, indxInstr);
-      processor.InsertBefore(indxInstr, skipTrampolineInstr);
-
-      return indxInstr;
+      Instruction index = Instruction.Create(OpCodes.Ldc_I4, _result.HitCandidates.Count - 1);
+      Instruction call = Instruction.Create(OpCodes.Call, _customTrackerRecordHitMethod);
+      processor.InsertAfter(anchor, index);
+      processor.InsertAfter(index, call);
+      anchor = call;
+      return index;
     }
 
     private void RegisterBranchHitCandidate(MethodDefinition method, BranchPoint branchPoint, out Document document)

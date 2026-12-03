@@ -1,4 +1,4 @@
-// Copyright (c) Toni Solarin-Sodara
+﻿// Copyright (c) Toni Solarin-Sodara
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System;
@@ -61,7 +61,7 @@ namespace Coverlet.CoreCoverage.Tests
                             // ConfigureAwait
                             (89, 1), (90, 1)
                             )
-        .AssertBranchesCovered(BuildConfiguration.Debug, (16, 0, 0), (16, 1, 1), (43, 0, 3), (43, 1, 1), (43, 2, 1), (43, 3, 1), (43, 4, 0))
+        .AssertBranchesCovered(BuildConfiguration.Debug, (16, 0, 0), (16, 1, 1), (43, 0, 0), (43, 1, 1), (43, 2, 1), (43, 3, 1), (43, 4, 0))
         // Real branch should be 2, we should try to remove compiler generated branch in method ContinuationNotCalled/ContinuationCalled
         // for Continuation state machine
         .ExpectedTotalNumberOfBranches(BuildConfiguration.Debug, 2);
