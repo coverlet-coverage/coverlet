@@ -37,7 +37,7 @@ categories:
   - type: 'version-resolver'
     semver-increment: 'patch'
 
-change-template: '- $TITLE @$AUTHOR (#$NUMBER)'
+change-template: '- $TITLE (#$NUMBER) by @$AUTHOR'
 change-title-escapes: '\<*_&' # You can add # and @ to disable mentions, and add ` to disable code blocks.
 
 autolabeler:
