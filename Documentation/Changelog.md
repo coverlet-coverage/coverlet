@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## Release date 2026-12-xx
+### Packages
+coverlet.msbuild 10.1.2
+coverlet.console 10.1.2
+coverlet.collector 10.1.2
+coverlet.MTP 10.1.2
+
+### Fixed
+
+- Fix count branch hits on executed edges (#2117)
+- Fix await branch coverage (#2115)
+- Fix async lambda unreachable branches (#2114)
+- Fix async disposal branch detection (#2113)
+- Skip the repeated null check of a string switch (#2097) by @menes97
+- Skip the message branch of Debug.Assert with an interpolated message (#2096) by @menes97
+- Skip the compiler-generated catch flag branch in runtime-async methods (#2076) by @ShmueLior
+
+### Maintenance
+
+- Fix (collector): render coverage reports once (#2093)
+- Parse and print coverage thresholds with the invariant culture (#2088)
+
 ## Release date 2026-11-15
 ### Packages
 coverlet.msbuild 10.1.1
@@ -24,7 +46,7 @@ coverlet.MTP 10.1.1
 - Fix Regression Prevent invalid IL from branch trampolines [#2067](https://github.com/coverlet-coverage/coverlet/pull/2067)
 - Fix Regression coverlet.MTP does not instrument local functions [#2046](https://github.com/coverlet-coverage/coverlet/pull/2046)
 
-## Maintenance
+### Maintenance
 
 - Update NuGet package versions [#2050](https://github.com/coverlet-coverage/coverlet/pull/2050)
 
