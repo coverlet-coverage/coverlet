@@ -171,6 +171,7 @@ foreach ($package in $packages) {
   }
 
   # Validate the complete SBOM against the extracted signed package.
+  Remove-Item -LiteralPath (Join-Path $verify '.signature.p7s')
   & dotnet tool run sbom-tool -- validate -b $verify -o (Join-Path $sbomOutput 'validation.json') -mi 'SPDX:2.2'
   if ($LASTEXITCODE -ne 0) { throw "SBOM validation failed for $id with exit code $LASTEXITCODE." }
 }
