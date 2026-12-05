@@ -10,6 +10,7 @@
     <File Path="Documentation/Changelog.md" />
     <File Path="eng/azure-pipelines-nightly.yml" />
     <File Path="eng/azure-pipelines.yml" />
+    <File Path="eng/azure-prep-release.yml" />
     <File Path="eng/build-legacy.yml" />
     <File Path="eng/build.yml" />
     <File Path="global.json" />
