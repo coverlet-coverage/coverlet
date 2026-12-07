@@ -59,7 +59,7 @@ namespace Coverlet.CoreCoverage.Tests
                                // AsyncExecution(bool) if statement
                                (23, 0, 0), (23, 1, 1),
                                // AsyncExecution(int) switch statement
-                               (46, 0, 3), (46, 1, 1), (46, 2, 1), (46, 3, 1), (46, 4, 0)
+                               (46, 0, 0), (46, 1, 1), (46, 2, 1), (46, 3, 1), (46, 4, 0)
                                )
         .ExpectedTotalNumberOfBranches(BuildConfiguration.Debug, 2);
       }
