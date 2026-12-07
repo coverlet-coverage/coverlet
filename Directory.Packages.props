@@ -15,7 +15,7 @@
     <NugetPackageVersion Condition="'$(LEGACY)' != ''">7.9.0</NugetPackageVersion>
     <!-- Test Platform, .NET Test SDK and Object Model  -->
     <MicrosoftNETTestSdkVersion>18.12.0</MicrosoftNETTestSdkVersion>
-    <XunitV3Version>4.0.3</XunitV3Version>
+    <XunitV3Version>4.0.4</XunitV3Version>
     <XunitRunnerVisualstudioVersion>4.0.1</XunitRunnerVisualstudioVersion>
     <MicrosoftTestingPlatformVersion>2.5.3</MicrosoftTestingPlatformVersion>
     <MoqVersion>4.21.0</MoqVersion>
@@ -27,7 +27,6 @@
     <PackageVersion Include="BenchmarkDotNet.TestAdapter" Version="0.15.8" />
     <PackageVersion Include="BenchmarkDotNet.Diagnostics.Windows" Version="0.15.8" />
     <PackageVersion Include="Microsoft.VisualStudio.DiagnosticsHub.BenchmarkDotNetDiagnosers" Version="18.13.37903.2" />
-    <!--<PackageVersion Include="Microsoft.VisualStudio.DiagnosticsHub.BenchmarkDotNetDiagnosers" Version="17.13.35606.1" />-->
     <PackageVersion Include="DotNetConfig" Version="1.2.0" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="$(MicrosoftNETRuntimeVersion)" />
     <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="$(MicrosoftBuildVersion)" />
@@ -39,7 +38,6 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="$(MicrosoftNETRuntimeVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="$(MicrosoftNETRuntimeVersion)" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(MicrosoftNETRuntimeVersion)" />
-    <!-- latest stable version net10.0, net9.0, net8.0 -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftNETRuntimeVersion)" />
     <!-- latest stable version net10.0, net9.0, net8.0 -->
     <!-- For test TestInstrument_NetstandardAwareAssemblyResolver_PreserveCompilationContext -->
@@ -62,7 +60,11 @@
     <!-- Nuget -->
     <PackageVersion Include="NuGet.Frameworks" Version="$(NugetPackageVersion)" />
     <PackageVersion Include="NuGet.Packaging" Version="$(NugetPackageVersion)" />
-    <PackageVersion Include="NuGet.Versioning" Version="$(NugetPackageVersion)" />
+
+    <PackageVersion Include="NuGet.Versioning" Version="$(NugetPackageVersion)" Condition="'$(TargetFramework)' == 'net11.0'"/>
+    <PackageVersion Include="NuGet.Versioning" Version="$(NugetPackageVersion)" Condition="'$(TargetFramework)' == 'net10.0'"/>
+    <PackageVersion Include="NuGet.Versioning" Version="7.9.0" Condition="'$(TargetFramework)' == 'net9.0'"/>
+    <PackageVersion Include="NuGet.Versioning" Version="7.9.0" Condition="'$(TargetFramework)' == 'net8.0'"/>
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <PackageVersion Include="Moq" Version="$(MoqVersion)" />
     <PackageVersion Include="ReportGenerator.Core" Version="5.6.1"  Condition="'$(TargetFramework)' == 'net11.0'" />
@@ -70,7 +72,10 @@
     <PackageVersion Include="ReportGenerator.Core" Version="5.4.18" Condition="'$(TargetFramework)' == 'net9.0'" />
     <PackageVersion Include="ReportGenerator.Core" Version="5.3.11" Condition="'$(TargetFramework)' == 'net8.0'" />
     <!--For test issue 809 https://github.com/coverlet-coverage/coverlet/issues/809-->
-    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="10.1.2" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="11.0.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="10.1.2" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="9.1.2" Condition="'$(TargetFramework)' == 'net9.0'" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="8.2.2" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageVersion Include="System.CommandLine" Version="3.0.0" />
     <PackageVersion Include="xunit.v3" Version="$(XunitV3Version)" />
     <PackageVersion Include="xunit.v3.mtp-v2" Version="$(XunitV3Version)" />
