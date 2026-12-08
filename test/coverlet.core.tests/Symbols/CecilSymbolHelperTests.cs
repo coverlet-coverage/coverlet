@@ -637,12 +637,20 @@ namespace Coverlet.Core.Tests.Symbols
       // arrange
       TypeDefinition type = _module.Types.Single(x => x.FullName == typeof(StringEqualitySwitch).FullName);
       MethodDefinition method = type.Methods.Single(x => x.Name == methodName);
-      Instruction lastComparison = method.Body.Instructions.Last(x =>
+      Instruction lastComparison = method.Body.Instructions.LastOrDefault(x =>
         x.OpCode.FlowControl == FlowControl.Cond_Branch &&
-        x.Previous.Operand is MethodReference { Name: "op_Equality" });
+        x.Previous.Operand is MethodReference { Name: "op_Equality" or "Equals" });
 
       // act
       System.Collections.Generic.IReadOnlyList<BranchPoint> points = _cecilSymbolHelper.GetBranchPoints(method);
+
+      // newer compilers lower `text is null or "a"` to a value-producing op_Equality without a
+      // conditional branch after it, so there is no shared-target comparison branch to skip
+      if (lastComparison is null)
+      {
+        Assert.All(points, p => Assert.Contains(method.Body.Instructions, i => i.Offset == p.Offset && i.OpCode.FlowControl == FlowControl.Cond_Branch));
+        return;
+      }
 
       // assert
       if (TestUtils.GetAssemblyBuildConfiguration() == BuildConfiguration.Debug)
