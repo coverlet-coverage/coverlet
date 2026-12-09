@@ -15,34 +15,30 @@
     <NugetPackageVersion>7.9.0</NugetPackageVersion>
     <!-- Test Platform, .NET Test SDK and Object Model  -->
     <MicrosoftNETTestSdkVersion>18.12.0</MicrosoftNETTestSdkVersion>
-    <XunitV3Version>4.0.3</XunitV3Version>
-    <XunitRunnerVisualstudioVersion>4.0.1</XunitRunnerVisualstudioVersion>
+    <XunitV3Version>4.0.4</XunitV3Version>
+    <XunitRunnerVisualstudioVersion>4.0.2</XunitRunnerVisualstudioVersion>
     <MicrosoftTestingPlatformVersion>2.5.3</MicrosoftTestingPlatformVersion>
     <MoqVersion>4.21.0</MoqVersion>
-    <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' == ''">10.0.15</MicrosoftNETRuntimeVersion>
+    <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' == ''">10.0.16</MicrosoftNETRuntimeVersion>
     <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' != ''">9.0.23</MicrosoftNETRuntimeVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="BenchmarkDotNet.TestAdapter" Version="0.15.8" />
     <PackageVersion Include="BenchmarkDotNet.Diagnostics.Windows" Version="0.15.8" />
-    <PackageVersion Include="Microsoft.VisualStudio.DiagnosticsHub.BenchmarkDotNetDiagnosers" Version="18.12.37802.2" />
-    <!--<PackageVersion Include="Microsoft.VisualStudio.DiagnosticsHub.BenchmarkDotNetDiagnosers" Version="17.13.35606.1" />-->
+    <PackageVersion Include="Microsoft.VisualStudio.DiagnosticsHub.BenchmarkDotNetDiagnosers" Version="18.13.37903.2" />
     <PackageVersion Include="DotNetConfig" Version="1.2.0" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="$(MicrosoftNETRuntimeVersion)" />
     <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="$(MicrosoftBuildVersion)" />
     <PackageVersion Include="Microsoft.Build.Framework" Version="$(MicrosoftBuildVersion)" />
     <PackageVersion Include="Microsoft.Build.Locator" Version="1.11.2" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="$(MicrosoftCodeAnalysisVersion)" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.0.0-1.25277.114" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="$(MicrosoftNETRuntimeVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="$(MicrosoftNETRuntimeVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="$(MicrosoftNETRuntimeVersion)" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(MicrosoftNETRuntimeVersion)" />
-    <!-- latest stable version net10.0, net9.0, net8.0 -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftNETRuntimeVersion)" />
-    <!-- latest stable version net10.0, net9.0, net8.0 -->
-    <!-- For test TestInstrument_NetstandardAwareAssemblyResolver_PreserveCompilationContext -->
     <PackageVersion Include="Microsoft.Extensions.FileSystemGlobbing" Version="$(MicrosoftNETRuntimeVersion)" />
     <!--For test TestInstrument_NetstandardAwareAssemblyResolver_PreserveCompilationContext-->
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftNETRuntimeVersion)" />
@@ -65,11 +61,13 @@
     <PackageVersion Include="NuGet.Versioning" Version="$(NugetPackageVersion)" />
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <PackageVersion Include="Moq" Version="$(MoqVersion)" />
+    <!-- latest version using .NET runtime 10.0.14 runtime -->
     <PackageVersion Include="ReportGenerator.Core" Version="5.5.12" Condition="'$(LEGACY)' == ''" />
+      <!-- latest version using .NET runtime 9.0.10 runtime -->
     <PackageVersion Include="ReportGenerator.Core" Version="5.4.18" Condition="'$(LEGACY)' != ''" />
     <!--For test issue 809 https://github.com/coverlet-coverage/coverlet/issues/809-->
     <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="10.1.2" />
-    <PackageVersion Include="System.CommandLine" Version="3.0.0" />
+    <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <PackageVersion Include="xunit.v3" Version="$(XunitV3Version)" />
     <PackageVersion Include="xunit.v3.mtp-v2" Version="$(XunitV3Version)" />
     <PackageVersion Include="xunit.v3.runner.msbuild" Version="$(XunitV3Version)" />
