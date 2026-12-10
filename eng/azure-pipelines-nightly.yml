@@ -5,7 +5,7 @@ steps:
 - task: UseDotNet@2
   inputs:
     useGlobalJson: true
-    displayName: Use .NET SDK from global.json
+  displayName: Use .NET SDK from global.json
 
 # create artifact/package folder
 - pwsh: |
