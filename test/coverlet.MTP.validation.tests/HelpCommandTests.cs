@@ -116,6 +116,28 @@ public class HelpCommandTests
   }
 
   [Fact]
+  public void Package_DeclaresMtpMSBuildDependency()
+  {
+    string packagePath = Assert.Single(Directory.GetFiles(_localPackagesPath, "coverlet.MTP.*.nupkg"));
+    using var reader = new PackageArchiveReader(packagePath);
+    using Stream nuspecStream = reader.GetNuspec();
+    XDocument nuspec = XDocument.Load(nuspecStream);
+    XNamespace ns = Assert.IsType<XElement>(nuspec.Root).Name.Namespace;
+    var groups = nuspec.Descendants(ns + "group").ToList();
+
+    Assert.NotEmpty(groups);
+    Assert.All(groups, group =>
+    {
+      XElement dependency = Assert.Single(group.Elements(ns + "dependency"), element =>
+        (string?)element.Attribute("id") == "Microsoft.Testing.Platform.MSBuild");
+      Assert.Equal(MtpPackageVersions.MicrosoftTestingPlatform, (string?)dependency.Attribute("version"));
+      Assert.DoesNotContain("BuildTransitive", (string?)dependency.Attribute("exclude") ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    });
+    Assert.DoesNotContain(reader.GetFiles(), path => path.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) &&
+      path.Contains("Microsoft.Testing.Extensions.MSBuild", StringComparison.OrdinalIgnoreCase));
+  }
+
+  [Fact]
   public async Task Help_ShowsCoverageOption()
   {
     // Arrange

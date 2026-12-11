@@ -26,6 +26,8 @@ Add the `coverlet.MTP` package to your test project:
 dotnet add package coverlet.MTP
 ```
 
+The package depends on the matching `Microsoft.Testing.Platform.MSBuild` integration, which provides the MTP MSBuild test targets and extension registration. Test frameworks may also reference it transitively.
+
 A sample project file looks like:
 
 ```xml
