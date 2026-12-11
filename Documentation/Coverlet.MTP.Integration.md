@@ -112,10 +112,10 @@ When using command line options **without** a configuration file, the following 
 
 Coverlet.MTP also applies **dynamic exclusions** discovered at runtime from two sources:
 
-- Runtime package/library names from `*.deps.json`
+- Managed runtime assembly assets from non-project libraries in `*.deps.json`
 - Assemblies already loaded in the controller process (for example build/test extensions that may lock files before instrumentation)
 
-`deps.json` entries continue to use wildcard normalization for resilient matching. Loaded-assembly entries use **exact assembly-name filters** to avoid broad prefix exclusions. For example, a loaded assembly `MSS.Tools.xUnit` is excluded as `[MSS.Tools.xUnit]*` (not `[MSS.Tools.*]*`), which prevents accidental exclusion of a SUT like `MSS.Tools.Markdown`.
+Both sources use **exact assembly-name filters**, rather than package names or broad prefixes. For example, `Serilog.Sinks.Console` is excluded as `[Serilog.Sinks.Console]*` (not `[Serilog.Sinks.*]*`), so a SUT such as `Serilog.Sinks.Repro` is not inadvertently excluded. The static baseline filters still use their existing wildcards.
 
 **Configuration File Behavior (Authoritative Mode):**
 
