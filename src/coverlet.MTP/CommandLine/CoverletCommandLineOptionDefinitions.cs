@@ -28,6 +28,7 @@ internal static class CoverletCommandLineOptionDefinitions
       new CommandLineOption(CoverletOptionNames.IncludeTestAssembly, "Include test assembly in coverage.", ArgumentArity.Zero, isHidden: false),
       new CommandLineOption(CoverletOptionNames.SingleHit, "Limit the number of hits to one for each location.", ArgumentArity.Zero, isHidden: false),
       new CommandLineOption(CoverletOptionNames.SkipAutoProps, "Skip auto-implemented properties.", ArgumentArity.Zero, isHidden: false),
+      new CommandLineOption(CoverletOptionNames.DeterministicReport, "Generate deterministic coverage reports.", ArgumentArity.Zero, isHidden: false),
       new CommandLineOption(CoverletOptionNames.DoesNotReturnAttribute, "Attributes that mark methods as not returning.", ArgumentArity.ZeroOrMore, isHidden: false),
       new CommandLineOption(CoverletOptionNames.ExcludeAssembliesWithoutSources, "Exclude assemblies without source code.", ArgumentArity.ZeroOrOne, isHidden: false),
       new CommandLineOption(CoverletOptionNames.Threshold, "Coverage threshold percentage.", ArgumentArity.ExactlyOne, isHidden: false),

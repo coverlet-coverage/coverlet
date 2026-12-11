@@ -131,6 +131,8 @@ public class HelpCommandTests
     // Assert - Check for --coverlet-coverage option that enables coverage collection
     Assert.Contains("--coverlet", result.StandardOutput);
     Assert.Contains("Enable code coverage data collection.", result.StandardOutput);
+    Assert.Contains("--coverlet-deterministic-report", result.StandardOutput);
+    Assert.Contains("Generate deterministic coverage reports.", result.StandardOutput);
   }
 
   [Fact]

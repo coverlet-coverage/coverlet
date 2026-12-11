@@ -108,6 +108,28 @@ public class CollectCoverageTests : MtpValidationTestBase
   }
 
   [Fact]
+  public async Task DeterministicReportFlag_EnablesCoberturaDeterministicMode()
+  {
+    string testName = TestContext.Current.TestCase!.TestMethodName!;
+    using var testProject = CreateTestProject(testName, includeSimpleTest: true);
+    await BuildProject(testProject.SolutionPath);
+
+    var result = await RunTestsWithCoverage(
+      testProject, "--coverlet --coverlet-output-format cobertura --coverlet-deterministic-report", testName);
+
+    TestContext.Current?.AddAttachment("Test Output", result.CombinedOutput);
+    Assert.True(result.ExitCode == 0, $"Expected successful test run but got {result.ExitCode}.\n\n{result.CombinedOutput}");
+
+    string[] coverageFiles = Directory.GetFiles(testProject.OutputDirectory, "coverage.cobertura.*.xml", SearchOption.AllDirectories);
+    string coverageFile = Assert.Single(coverageFiles);
+    XDocument report = XDocument.Load(coverageFile);
+    XElement root = Assert.IsType<XElement>(report.Root);
+    XElement sources = Assert.IsType<XElement>(root.Element("sources"));
+    Assert.Empty(sources.Elements("source"));
+    Assert.Contains(root.Descendants("line"), line => int.TryParse((string?)line.Attribute("hits"), out int hits) && hits > 0);
+  }
+
+  [Fact]
   public async Task CoverageInstrumentation_TracksMethodHits()
   {
     // Arrange
