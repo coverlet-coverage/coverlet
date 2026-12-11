@@ -131,9 +131,7 @@ internal sealed class CoverageConfiguration
       return _configFileSettings.ExcludeFilters;
     }
 
-    // Priority 3: Dynamic defaults derived from the assemblies already loaded into this
-    // process. Because only loaded assemblies are inspected, transitive dependencies that
-    // have not yet been resolved are never included in the list.
+    // Priority 3: Dynamic defaults derived from dependency assets and loaded assemblies.
     string[] dynamicDefaults = BuildDynamicExcludeFilters();
     LogOptionValue(CoverletOptionNames.Exclude, dynamicDefaults, isExplicit: false);
     return dynamicDefaults;
@@ -146,9 +144,8 @@ internal sealed class CoverageConfiguration
   ///   <item>
   ///     <description>
   ///       <b>deps.json</b> — reads <c>*.deps.json</c> next to the test module and converts
-  ///       every non-project <c>RuntimeLibrary</c> entry into a filter pattern.  Covers
-  ///       test-host infrastructure (e.g. <c>xunit.v3.mtp-v2</c>, <c>testhost</c>,
-  ///       <c>Microsoft.TestPlatform.*</c>) that is only loaded inside the test-host process,
+  ///       managed runtime assets from non-project libraries into exact assembly filters.
+  ///       This covers test-host infrastructure loaded inside the test-host process,
   ///       not in the controller process where instrumentation runs.
   ///     </description>
   ///   </item>
@@ -180,20 +177,15 @@ internal sealed class CoverageConfiguration
 
     try
     {
-      // Source 1: runtime package entries from deps.json (test-host-side packages).
+      // Source 1: managed runtime assets from deps.json (test-host-side packages).
       IReadOnlyList<string> depsNames = _processAssemblyHelper.GetDepsJsonAssemblyNames(moduleDirectory, simpleTestName);
 
       // Source 2: assemblies already loaded in the controller process (build-extension assemblies
       // such as Microsoft.Testing.Extensions.MSBuild that are held open before instrumentation).
       IReadOnlyList<string> loadedNames = _processAssemblyHelper.GetLoadedAssemblyNames(simpleTestName);
 
-      IEnumerable<string> depsFilters = depsNames
-        .Select(Coverlet.Core.Helpers.ProcessAssemblyHelper.ToExcludeFilter);
-
-      IEnumerable<string> loadedFilters = loadedNames
+      IEnumerable<string> dynamicFilters = depsNames.Concat(loadedNames)
         .Select(Coverlet.Core.Helpers.ProcessAssemblyHelper.ToExactExcludeFilter);
-
-      IEnumerable<string> dynamicFilters = depsFilters.Concat(loadedFilters);
 
       IEnumerable<string> merged = s_baselineExcludeFilters
         .Concat(dynamicFilters)

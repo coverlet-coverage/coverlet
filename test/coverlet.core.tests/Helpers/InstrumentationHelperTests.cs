@@ -242,6 +242,19 @@ namespace Coverlet.Core.Tests.Helpers
     }
 
     [Fact]
+    public void TestSelectModulesWithGeneratedDependencyFilterPreservesIncludedSibling()
+    {
+      string filter = ProcessAssemblyHelper.ToExactExcludeFilter("Serilog.Sinks.Console");
+      string[] modules = ["Serilog.Sinks.Console.dll", "Serilog.Sinks.Repro.dll"];
+
+      IEnumerable<string> allModules = _instrumentationHelper.SelectModules(modules, [], [filter]);
+      IEnumerable<string> includedModule = _instrumentationHelper.SelectModules(modules, ["[Serilog.Sinks.Repro]*"], [filter]);
+
+      Assert.Equal(["Serilog.Sinks.Repro.dll"], allModules);
+      Assert.Equal(["Serilog.Sinks.Repro.dll"], includedModule);
+    }
+
+    [Fact]
     public void TestIsTypeExcludedWithoutFilter()
     {
       bool result = _instrumentationHelper.IsTypeExcluded("Module.dll", "a.b.Dto", new string[0]);
