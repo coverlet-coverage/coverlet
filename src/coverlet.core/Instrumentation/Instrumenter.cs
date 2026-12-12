@@ -66,6 +66,7 @@ namespace Coverlet.Core.Instrumentation
     private MethodReference _customTrackerRegisterUnloadEventsMethod;
     private MethodReference _customTrackerRecordHitMethod;
     private List<string> _excludedSourceFiles;
+    private readonly Dictionary<string, bool> _excludedDocumentCache = [];
     private List<string> _branchesInCompiledGeneratedClass;
     private List<(SequencePoint firstSequencePoint, SequencePoint lastSequencePoint)> _excludedMethodSections;
     private List<string> _excludedLambdaMethods;
@@ -770,13 +771,20 @@ namespace Coverlet.Core.Instrumentation
 
       if (string.IsNullOrEmpty(sourceFile)) return;
 
-      if (!string.IsNullOrEmpty(sourceFile) && _excludedFilesHelper.Exclude(sourceFile))
+      // A method can have sequence points in several documents, for example a constructor that combines the field initializers of
+      // every part of a partial class. It is only skipped entirely when none of its sequence points is in a file that is not excluded.
+      // Sequence points in excluded files of a method that is instrumented are skipped in InstrumentIL.
+      if (_parameters.ExcludedSourceFiles is { Length: > 0 })
       {
-        if (!(_excludedSourceFiles ??= []).Contains(sourceFile))
+        List<SequencePoint> visibleSequencePoints = method.DebugInformation.SequencePoints.Where(sp => !sp.IsHidden).ToList();
+        bool isExcluded = visibleSequencePoints.Count > 0
+          ? visibleSequencePoints.All(sp => IsDocumentExcluded(sp.Document.Url))
+          : IsDocumentExcluded(method.DebugInformation.SequencePoints[0].Document.Url);
+
+        if (isExcluded)
         {
-          _excludedSourceFiles.Add(sourceFile);
+          return;
         }
-        return;
       }
 
       MethodBody methodBody = GetMethodBody(method);
@@ -787,6 +795,34 @@ namespace Coverlet.Core.Instrumentation
         return;
 
       InstrumentIL(method);
+    }
+
+    /// <summary>
+    /// Determines whether the source file of a document matches the exclude-by-file rules. Excluded files are remembered
+    /// so they can be logged once instrumentation of the module completes.
+    /// </summary>
+    private bool IsDocumentExcluded(string documentUrl)
+    {
+      if (string.IsNullOrEmpty(documentUrl))
+      {
+        return false;
+      }
+
+      if (_excludedDocumentCache.TryGetValue(documentUrl, out bool isExcluded))
+      {
+        return isExcluded;
+      }
+
+      string sourceFile = _sourceRootTranslator.ResolveFilePath(documentUrl);
+      isExcluded = !string.IsNullOrEmpty(sourceFile) && _excludedFilesHelper.Exclude(sourceFile);
+
+      if (isExcluded && !(_excludedSourceFiles ??= []).Contains(sourceFile))
+      {
+        _excludedSourceFiles.Add(sourceFile);
+      }
+
+      _excludedDocumentCache[documentUrl] = isExcluded;
+      return isExcluded;
     }
 
     /// <summary>
@@ -845,7 +881,7 @@ namespace Coverlet.Core.Instrumentation
         if (sequencePoint != null && !sequencePoint.IsHidden)
         {
           if (_cecilSymbolHelper.SkipInlineAssignedAutoProperty(_parameters.SkipAutoProps, method,
-                currentInstruction) || IsInsideExcludedMethodSection(sequencePoint))
+                currentInstruction) || IsInsideExcludedMethodSection(sequencePoint) || IsDocumentExcluded(sequencePoint.Document.Url))
           {
             continue;
           }
@@ -860,7 +896,7 @@ namespace Coverlet.Core.Instrumentation
       // Keep edge blocks in the branch's exception region and use forward jumps so branches
       // with values left on the stack remain valid. The default block falls through naturally.
       foreach (IGrouping<int, BranchPoint> group in branchPoints
-          .Where(point => point.StartLine != -1 && point.Document is not null && coverableOffsets.Contains(point.EndOffset))
+          .Where(point => point.StartLine != -1 && point.Document is not null && coverableOffsets.Contains(point.EndOffset) && !IsDocumentExcluded(point.Document))
           .GroupBy(point => point.Offset))
       {
         Instruction branch = originalByOffset[group.Key];
