@@ -87,7 +87,7 @@ dotnet exec <test-assembly.dll> --help
 | `--coverlet-include-test-assembly` | Include test assembly in coverage. (default: `false`) |
 | `--coverlet-single-hit` | Limit the number of hits to one for each location. (default: `false`) |
 | `--coverlet-skip-auto-props` | Skip auto-implemented properties. (default: `false`) |
-| `--coverlet-deterministic-report` | Enable deterministic report paths. Overrides a `false` configuration value; when omitted, the configuration value is used (default: `false`). |
+| `--coverlet-deterministic-report` | Enable deterministic paths in Cobertura reports. JSON output is unchanged; `lcov`, `opencover`, and `teamcity` cannot be used with this flag. Overrides a `false` configuration value; when omitted, the configuration value is used (default: `false`). |
 | `--coverlet-does-not-return-attribute <attribute>` | Attributes that mark methods as not returning. Can be specified multiple times. (default: `none`) |
 | `--coverlet-exclude-assemblies-without-sources <value>` | Exclude assemblies without source code. Values: `MissingAll`, `MissingAny`, `None`. (default: `None`) |
 | `--coverlet-threshold <threshold>` | Exits with error if the coverage % is below value |
