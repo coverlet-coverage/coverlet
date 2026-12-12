@@ -167,7 +167,7 @@ report-generation phase is timed per iteration.
 
 ## Recording results in BenchmarkHistory.md
 
-After each benchmark run, append the results to [`BenchmarkHistory.md`](../../BenchmarkHistory.md)
+After each benchmark run, append the results to [`BenchmarkHistory.md`](../../Documentation/BenchmarkHistory.md)
 using the automation script at `scripts/Update-BenchmarkHistory.ps1`.
 
 ### Script parameters
