@@ -54,9 +54,9 @@ namespace Coverlet.Core.Tests
 
       CoverageResult coverageResult = coverage.GetCoverageResult();
 
-      coverageResult.Document("document0").AssertLinesCovered(BuildConfiguration.Debug,
+      coverageResult.Document("document0").AssertLinesCovered(
           (1, 1), (2, 1), (3, 5), (4, 5), (5, 1), (6, 1), (7, 1), (8, 1), (9, 1), (10, 1));
-      coverageResult.Document("document1").AssertLinesCovered(BuildConfiguration.Debug, (2, 7), (3, 7));
+      coverageResult.Document("document1").AssertLinesCovered((2, 7), (3, 7));
     }
 
     private static Document NewDocument(int index, string path, int lines)
