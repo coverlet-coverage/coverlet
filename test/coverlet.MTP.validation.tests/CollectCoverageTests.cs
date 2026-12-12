@@ -108,6 +108,115 @@ public class CollectCoverageTests : MtpValidationTestBase
   }
 
   [Fact]
+  public async Task DeterministicReportFlag_EnablesCoberturaDeterministicMode()
+  {
+    string testName = TestContext.Current.TestCase!.TestMethodName!;
+    using var testProject = CreateTestProject(testName, includeSimpleTest: true);
+    await BuildProject(testProject.SolutionPath);
+
+    var result = await RunTestsWithCoverage(
+      testProject, "--coverlet --coverlet-output-format cobertura --coverlet-deterministic-report", testName);
+
+    TestContext.Current?.AddAttachment("Test Output", result.CombinedOutput);
+    Assert.True(result.ExitCode == 0, $"Expected successful test run but got {result.ExitCode}.\n\n{result.CombinedOutput}");
+
+    string[] coverageFiles = Directory.GetFiles(testProject.OutputDirectory, "coverage.cobertura.*.xml", SearchOption.AllDirectories);
+    string coverageFile = Assert.Single(coverageFiles);
+    XDocument report = XDocument.Load(coverageFile);
+    XElement root = Assert.IsType<XElement>(report.Root);
+    XElement sources = Assert.IsType<XElement>(root.Element("sources"));
+    Assert.Empty(sources.Elements("source"));
+    Assert.Contains(root.Descendants("line"), line => int.TryParse((string?)line.Attribute("hits"), out int hits) && hits > 0);
+  }
+
+  [Theory]
+  [InlineData(true, false)]
+  [InlineData(false, false)]
+  [InlineData(true, true)]
+  [InlineData(false, true)]
+  public async Task DeterministicReport_GeneratesMappingsAndDeterministicSourcePaths(bool useCommandLine, bool useMSBuild)
+  {
+    string testName = TestContext.Current.TestCase!.TestMethodName!;
+    using var testProject = CreateTestProject(testName, includeSimpleTest: true);
+    string sutProjectPath = Path.Combine(testProject.SolutionDirectory, SutProjectName, $"{SutProjectName}.csproj");
+    XDocument sutProject = XDocument.Load(sutProjectPath);
+    XElement properties = Assert.IsType<XElement>(sutProject.Root?.Element("PropertyGroup"));
+    properties.Add(new XElement("Deterministic", "true"), new XElement("DeterministicSourcePaths", "true"));
+    sutProject.Save(sutProjectPath);
+
+    if (!useCommandLine)
+    {
+      string testProjectPath = Path.Combine(testProject.TestProjectPath, $"{TestProjectName}.csproj");
+      XDocument project = XDocument.Load(testProjectPath);
+      Assert.IsType<XElement>(project.Root).Add(new XElement("ItemGroup",
+        new XElement("None", new XAttribute("Update", "testconfig.json"),
+          new XElement("CopyToOutputDirectory", "Always"))));
+      project.Save(testProjectPath);
+      File.WriteAllText(Path.Combine(testProject.TestProjectPath, "testconfig.json"),
+        """{"platformOptions":{"Coverlet":{"format":"cobertura","deterministicReport":true}}}""");
+    }
+
+    await BuildProject(testProject.SolutionPath);
+
+    string mappingFile = Path.Combine(testProject.OutputDirectory, $"CoverletSourceRootsMapping_{TestProjectName}");
+    Assert.True(File.Exists(mappingFile), $"Mapping file was not generated: {mappingFile}");
+    string mapping = File.ReadAllText(mappingFile);
+    Assert.Contains(sutProjectPath, mapping);
+    Assert.Contains("=/_/", mapping);
+
+    File.Delete(mappingFile);
+    await BuildProject(testProject.SolutionPath);
+    Assert.True(File.Exists(mappingFile), "Incremental build did not regenerate the mapping file.");
+    Assert.Equal(mapping, File.ReadAllText(mappingFile));
+
+    string arguments = useCommandLine
+      ? "--coverlet --coverlet-output-format cobertura --coverlet-deterministic-report"
+      : "--coverlet";
+    var result = useMSBuild
+      ? await RunTestsWithMSBuild(testProject, arguments)
+      : await RunTestsWithCoverage(testProject, arguments, testName);
+    TestContext.Current?.AddAttachment("Test Output", result.CombinedOutput);
+    Assert.True(result.ExitCode == 0, $"Expected successful test run but got {result.ExitCode}.\n\n{result.CombinedOutput}");
+
+    string reportPath = Assert.Single(Directory.GetFiles(testProject.OutputDirectory, "coverage.cobertura.*.xml", SearchOption.AllDirectories));
+    XDocument report = XDocument.Load(reportPath);
+    XElement sampleClass = Assert.Single(report.Descendants("class"), element => (string?)element.Attribute("name") == "SampleLibrary.SimpleMath");
+    string expectedPath = "/_/" + Path.GetRelativePath(RepoRoot, Path.Combine(testProject.SolutionDirectory, SutProjectName, "SampleClasses.cs")).Replace('\\', '/');
+    Assert.Equal(expectedPath, (string?)sampleClass.Attribute("filename"));
+    Assert.Contains(sampleClass.Descendants("line"), line => int.TryParse((string?)line.Attribute("hits"), out int hits) && hits > 0);
+  }
+
+  [Fact]
+  public async Task SourceRootMapping_RemovedWhenProjectReferenceIsRemoved()
+  {
+    string testName = TestContext.Current.TestCase!.TestMethodName!;
+    using var testProject = CreateTestProject(testName, includeSimpleTest: true);
+    await BuildProject(testProject.SolutionPath);
+
+    string mappingFile = Path.Combine(testProject.OutputDirectory, $"CoverletSourceRootsMapping_{TestProjectName}");
+    Assert.True(File.Exists(mappingFile), $"Mapping file was not generated: {mappingFile}");
+
+    string projectPath = Path.Combine(testProject.TestProjectPath, $"{TestProjectName}.csproj");
+    XDocument project = XDocument.Load(projectPath);
+    Assert.Single(project.Descendants("ProjectReference")).Remove();
+    project.Save(projectPath);
+    File.WriteAllText(Path.Combine(testProject.TestProjectPath, "Tests.cs"), """
+      // Copyright (c) Toni Solarin-Sodara
+      // Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+      public class Placeholder { }
+      """);
+
+    await BuildProject(testProject.SolutionPath);
+    Assert.False(File.Exists(mappingFile), $"Stale mapping file was not removed: {mappingFile}");
+
+    const string manualMapping = "manual-project|original-root=mapped-root";
+    File.WriteAllText(mappingFile, manualMapping);
+    await BuildProject(testProject.SolutionPath);
+    Assert.Equal(manualMapping, File.ReadAllText(mappingFile));
+  }
+
+  [Fact]
   public async Task CoverageInstrumentation_TracksMethodHits()
   {
     // Arrange
@@ -1370,6 +1479,31 @@ public class StringHelperTests
   }
 
   private Task BuildProject(string solutionPath) => BuildProjectAsync(solutionPath);
+
+  private async Task<TestResult> RunTestsWithMSBuild(TestProjectInfo testProject, string arguments)
+  {
+    var startInfo = new ProcessStartInfo
+    {
+      FileName = "dotnet",
+      RedirectStandardOutput = true,
+      RedirectStandardError = true,
+      UseShellExecute = false,
+      CreateNoWindow = true,
+      WorkingDirectory = testProject.TestProjectPath
+    };
+    startInfo.ArgumentList.Add("msbuild");
+    startInfo.ArgumentList.Add(Path.Combine(testProject.TestProjectPath, $"{TestProjectName}.csproj"));
+    startInfo.ArgumentList.Add("-target:InvokeTestingPlatform");
+    startInfo.ArgumentList.Add($"-property:Configuration={BuildConfiguration}");
+    startInfo.ArgumentList.Add($"-property:TestingPlatformCommandLineArguments={arguments} --coverlet-exclude [coverlet.*]* --coverlet-exclude [xunit.*]* --coverlet-exclude [Microsoft.Testing.*]*");
+
+    using var process = Process.Start(startInfo)!;
+    Task<string> output = process.StandardOutput.ReadToEndAsync();
+    Task<string> error = process.StandardError.ReadToEndAsync();
+    await Task.WhenAll(output, error, process.WaitForExitAsync());
+
+    return new TestResult(process.ExitCode, await output, await error);
+  }
 
   private static async Task<TestResult> RunTestsWithCoverage(TestProjectInfo testProject, string arguments, string testName)
   {

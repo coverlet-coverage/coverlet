@@ -120,6 +120,7 @@ public class CoverletMTPCommandLineTests
   [InlineData(CoverletOptionNames.IncludeTestAssembly)]
   [InlineData(CoverletOptionNames.SingleHit)]
   [InlineData(CoverletOptionNames.SkipAutoProps)]
+  [InlineData(CoverletOptionNames.DeterministicReport)]
   public async Task IsValidForFlagOptions(string optionName)
   {
     CommandLineOption option = _provider.GetCommandLineOptions().First(x => x.Name == optionName);
@@ -321,6 +322,7 @@ public class CoverletMTPCommandLineTests
         CoverletOptionNames.IncludeTestAssembly,
         CoverletOptionNames.SingleHit,
         CoverletOptionNames.SkipAutoProps,
+        CoverletOptionNames.DeterministicReport,
         CoverletOptionNames.DoesNotReturnAttribute,
         CoverletOptionNames.ExcludeAssembliesWithoutSources,
         CoverletOptionNames.Threshold,
