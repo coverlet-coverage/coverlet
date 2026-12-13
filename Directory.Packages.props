@@ -4,23 +4,26 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <GlobalPackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" />
+    <GlobalPackageReference Include="Nerdbank.GitVersioning" Version="3.11.202-beta" />
   </ItemGroup>
   <PropertyGroup>
-    <!-- .NET 8.0 support -->
-    <MicrosoftBuildVersion>17.11.48</MicrosoftBuildVersion>
+    <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'netstandard2.0'">17.11.48</MicrosoftBuildVersion>
+    <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'net8.0'">17.11.48</MicrosoftBuildVersion>
+    <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'net9.0'">17.12.50</MicrosoftBuildVersion>
+    <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'net10.0'">18.9.6</MicrosoftBuildVersion>
+    <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'net11.0'">18.13.1</MicrosoftBuildVersion>
     <MicrosoftCodeAnalysisVersion Condition="'$(LEGACY)' == ''">5.12.0</MicrosoftCodeAnalysisVersion>
     <MicrosoftCodeAnalysisVersion Condition="'$(LEGACY)' != ''">5.3.0</MicrosoftCodeAnalysisVersion>
-    <!-- .NET 8.0 support -->
-    <NugetPackageVersion>7.9.0</NugetPackageVersion>
+    <NugetPackageVersion Condition="'$(LEGACY)' == ''">8.0.1</NugetPackageVersion>
+    <NugetPackageVersion Condition="'$(LEGACY)' != ''">7.9.1</NugetPackageVersion>
     <!-- Test Platform, .NET Test SDK and Object Model  -->
-    <MicrosoftNETTestSdkVersion>18.12.0</MicrosoftNETTestSdkVersion>
+    <MicrosoftNETTestSdkVersion>18.13.0</MicrosoftNETTestSdkVersion>
     <XunitV3Version>4.0.4</XunitV3Version>
     <XunitRunnerVisualstudioVersion>4.0.2</XunitRunnerVisualstudioVersion>
     <MicrosoftTestingPlatformVersion>2.5.3</MicrosoftTestingPlatformVersion>
     <MoqVersion>4.21.0</MoqVersion>
-    <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' == ''">10.0.16</MicrosoftNETRuntimeVersion>
-    <MicrosoftNETRuntimeVersion Condition="'$(LEGACY)' != ''">9.0.23</MicrosoftNETRuntimeVersion>
+    <MicrosoftNetRuntimeVersion Condition="'$(LEGACY)' == ''">11.0.1</MicrosoftNetRuntimeVersion>
+    <MicrosoftNetRuntimeVersion Condition="'$(LEGACY)' != ''">9.0.23</MicrosoftNetRuntimeVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
@@ -58,15 +61,22 @@
     <!-- Nuget -->
     <PackageVersion Include="NuGet.Frameworks" Version="$(NugetPackageVersion)" />
     <PackageVersion Include="NuGet.Packaging" Version="$(NugetPackageVersion)" />
-    <PackageVersion Include="NuGet.Versioning" Version="$(NugetPackageVersion)" />
+
+    <PackageVersion Include="NuGet.Versioning" Version="$(NugetPackageVersion)" Condition="'$(TargetFramework)' == 'net11.0'"/>
+    <PackageVersion Include="NuGet.Versioning" Version="$(NugetPackageVersion)" Condition="'$(TargetFramework)' == 'net10.0'"/>
+    <PackageVersion Include="NuGet.Versioning" Version="7.9.0" Condition="'$(TargetFramework)' == 'net9.0'"/>
+    <PackageVersion Include="NuGet.Versioning" Version="7.9.0" Condition="'$(TargetFramework)' == 'net8.0'"/>
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <PackageVersion Include="Moq" Version="$(MoqVersion)" />
-    <!-- latest version using .NET runtime 10.0.14 runtime -->
-    <PackageVersion Include="ReportGenerator.Core" Version="5.5.12" Condition="'$(LEGACY)' == ''" />
-      <!-- latest version using .NET runtime 9.0.10 runtime -->
-    <PackageVersion Include="ReportGenerator.Core" Version="5.4.18" Condition="'$(LEGACY)' != ''" />
+    <PackageVersion Include="ReportGenerator.Core" Version="5.6.3"  Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageVersion Include="ReportGenerator.Core" Version="5.5.12" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageVersion Include="ReportGenerator.Core" Version="5.4.18" Condition="'$(TargetFramework)' == 'net9.0'" />
+    <PackageVersion Include="ReportGenerator.Core" Version="5.3.11" Condition="'$(TargetFramework)' == 'net8.0'" />
     <!--For test issue 809 https://github.com/coverlet-coverage/coverlet/issues/809-->
-    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="10.1.2" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="11.0.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="10.1.2" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="9.1.2" Condition="'$(TargetFramework)' == 'net9.0'" />
+    <PackageVersion Include="LinqKit.Microsoft.EntityFrameworkCore" Version="8.2.2" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <PackageVersion Include="xunit.v3" Version="$(XunitV3Version)" />
     <PackageVersion Include="xunit.v3.mtp-v2" Version="$(XunitV3Version)" />
