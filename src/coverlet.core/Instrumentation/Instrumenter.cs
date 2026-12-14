@@ -772,19 +772,11 @@ namespace Coverlet.Core.Instrumentation
       if (string.IsNullOrEmpty(sourceFile)) return;
 
       // A method can have sequence points in several documents, for example a constructor that combines the field initializers of
-      // every part of a partial class. It is only skipped entirely when none of its sequence points is in a file that is not excluded.
+      // every part of a partial class. It is only skipped entirely when all of its visible sequence points are in excluded files.
       // Sequence points in excluded files of a method that is instrumented are skipped in InstrumentIL.
-      if (_parameters.ExcludedSourceFiles is { Length: > 0 })
+      if (_parameters.ExcludedSourceFiles is { Length: > 0 } && IsExcludedMethod(method))
       {
-        List<SequencePoint> visibleSequencePoints = method.DebugInformation.SequencePoints.Where(sp => !sp.IsHidden).ToList();
-        bool isExcluded = visibleSequencePoints.Count > 0
-          ? visibleSequencePoints.All(sp => IsDocumentExcluded(sp.Document.Url))
-          : IsDocumentExcluded(method.DebugInformation.SequencePoints[0].Document.Url);
-
-        if (isExcluded)
-        {
-          return;
-        }
+        return;
       }
 
       MethodBody methodBody = GetMethodBody(method);
@@ -797,13 +789,33 @@ namespace Coverlet.Core.Instrumentation
       InstrumentIL(method);
     }
 
+    private bool IsExcludedMethod(MethodDefinition method)
+    {
+      bool hasVisibleSequencePoint = false;
+      foreach (SequencePoint sequencePoint in method.DebugInformation.SequencePoints)
+      {
+        if (sequencePoint.IsHidden)
+        {
+          continue;
+        }
+
+        hasVisibleSequencePoint = true;
+        if (!IsDocumentExcluded(sequencePoint.Document.Url))
+        {
+          return false;
+        }
+      }
+
+      // A method without visible sequence points is excluded by its first (hidden) sequence point, as it always was.
+      return hasVisibleSequencePoint || IsDocumentExcluded(method.DebugInformation.SequencePoints[0].Document.Url);
+    }
     /// <summary>
     /// Determines whether the source file of a document matches the exclude-by-file rules. Excluded files are remembered
     /// so they can be logged once instrumentation of the module completes.
     /// </summary>
     private bool IsDocumentExcluded(string documentUrl)
     {
-      if (string.IsNullOrEmpty(documentUrl))
+      if (_parameters.ExcludedSourceFiles is not { Length: > 0 } || string.IsNullOrEmpty(documentUrl))
       {
         return false;
       }

@@ -89,7 +89,7 @@ namespace Coverlet.CoreCoverage.Tests
       int[] lines = document.Lines.Where(x => x.Value.Class == className).Select(x => x.Value.Number).ToArray();
       // The hand-written initializers must be instrumented explicitly, they cannot be derived from the result itself.
       Assert.All(initializerLines, number => Assert.Contains(number, lines));
-      document.AssertLinesCovered(BuildConfiguration.Debug, lines);
+      document.AssertLinesCovered(BuildConfiguration.Debug | BuildConfiguration.Release, lines);
     }
 
     [Fact]
@@ -117,8 +117,41 @@ namespace Coverlet.CoreCoverage.Tests
         Document document = result.Document("Instrumentation.ExcludeByFile.5.LineDirective.cs");
 
         // The if statement lives in the regular file, only its body is mapped to the excluded file: both branch paths must be reported.
-        Assert.Equal(2, document.Branches.Count(branch => branch.Key.Line == 10));
-        document.AssertBranchesCovered(BuildConfiguration.Debug, (10, 0, 1), (10, 1, 0));
+        Assert.Equal(2, document.Branches.Count(branch => branch.Key.Line == 11));
+        document.AssertBranchesCovered(BuildConfiguration.Debug | BuildConfiguration.Release, (11, 0, 1), (11, 1, 0));
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void ExcludeByFile_ConditionInExcludedFile_ReportsOnlyLinesOfRegularFile()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<ConditionInExcludedFile>(async instance =>
+              {
+                await Task.CompletedTask;
+                Assert.Equal(2, (int)instance.Test(1));
+              }, persistPrepareResultToFile: pathSerialize[0], excludeSourceFiles: ["**/Instrumentation.ExcludeByFile.6.Mapped.g.cs"]);
+
+          return 0;
+
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        string[] documents = result.InstrumentedResults.SelectMany(instrumenterResult => instrumenterResult.Documents.Keys).Select(Path.GetFileName).ToArray();
+        Assert.DoesNotContain("Instrumentation.ExcludeByFile.6.Mapped.g.cs", documents);
+
+        // The branch belongs to the excluded file, so it is not reported, while the lines of the regular file still are.
+        Document document = result.Document("Instrumentation.ExcludeByFile.6.ConditionInExcludedFile.cs");
+        Assert.Empty(document.Branches);
+        document.AssertLinesCovered(BuildConfiguration.Debug | BuildConfiguration.Release, 14, 17);
       }
       finally
       {
