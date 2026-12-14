@@ -66,6 +66,7 @@ namespace Coverlet.Core.Instrumentation
     private MethodReference _customTrackerRegisterUnloadEventsMethod;
     private MethodReference _customTrackerRecordHitMethod;
     private List<string> _excludedSourceFiles;
+    private readonly Dictionary<string, bool> _excludedDocumentCache = [];
     private List<string> _branchesInCompiledGeneratedClass;
     private List<(SequencePoint firstSequencePoint, SequencePoint lastSequencePoint)> _excludedMethodSections;
     private List<string> _excludedLambdaMethods;
@@ -770,12 +771,11 @@ namespace Coverlet.Core.Instrumentation
 
       if (string.IsNullOrEmpty(sourceFile)) return;
 
-      if (!string.IsNullOrEmpty(sourceFile) && _excludedFilesHelper.Exclude(sourceFile))
+      // A method can have sequence points in several documents, for example a constructor that combines the field initializers of
+      // every part of a partial class. It is only skipped entirely when all of its visible sequence points are in excluded files.
+      // Sequence points in excluded files of a method that is instrumented are skipped in InstrumentIL.
+      if (_parameters.ExcludedSourceFiles is { Length: > 0 } && IsExcludedMethod(method))
       {
-        if (!(_excludedSourceFiles ??= []).Contains(sourceFile))
-        {
-          _excludedSourceFiles.Add(sourceFile);
-        }
         return;
       }
 
@@ -787,6 +787,54 @@ namespace Coverlet.Core.Instrumentation
         return;
 
       InstrumentIL(method);
+    }
+
+    private bool IsExcludedMethod(MethodDefinition method)
+    {
+      bool hasVisibleSequencePoint = false;
+      foreach (SequencePoint sequencePoint in method.DebugInformation.SequencePoints)
+      {
+        if (sequencePoint.IsHidden)
+        {
+          continue;
+        }
+
+        hasVisibleSequencePoint = true;
+        if (!IsDocumentExcluded(sequencePoint.Document.Url))
+        {
+          return false;
+        }
+      }
+
+      // A method without visible sequence points is excluded by its first (hidden) sequence point, as it always was.
+      return hasVisibleSequencePoint || IsDocumentExcluded(method.DebugInformation.SequencePoints[0].Document.Url);
+    }
+    /// <summary>
+    /// Determines whether the source file of a document matches the exclude-by-file rules. Excluded files are remembered
+    /// so they can be logged once instrumentation of the module completes.
+    /// </summary>
+    private bool IsDocumentExcluded(string documentUrl)
+    {
+      if (_parameters.ExcludedSourceFiles is not { Length: > 0 } || string.IsNullOrEmpty(documentUrl))
+      {
+        return false;
+      }
+
+      if (_excludedDocumentCache.TryGetValue(documentUrl, out bool isExcluded))
+      {
+        return isExcluded;
+      }
+
+      string sourceFile = _sourceRootTranslator.ResolveFilePath(documentUrl);
+      isExcluded = !string.IsNullOrEmpty(sourceFile) && _excludedFilesHelper.Exclude(sourceFile);
+
+      if (isExcluded && !(_excludedSourceFiles ??= []).Contains(sourceFile))
+      {
+        _excludedSourceFiles.Add(sourceFile);
+      }
+
+      _excludedDocumentCache[documentUrl] = isExcluded;
+      return isExcluded;
     }
 
     /// <summary>
@@ -850,6 +898,14 @@ namespace Coverlet.Core.Instrumentation
             continue;
           }
 
+          if (IsDocumentExcluded(sequencePoint.Document.Url))
+          {
+            // No line probe for an excluded file, but the instruction stays a valid branch destination: a branch that
+            // belongs to a regular file may jump to code that lives in an excluded file (for example through #line).
+            coverableOffsets.Add(currentInstruction.Offset);
+            continue;
+          }
+
           Instruction firstInjectedInstrumentedOpCode = AddInstrumentationCode(method, processor, currentInstruction, sequencePoint);
           targetsMap.Add(currentInstruction.Offset, firstInjectedInstrumentedOpCode);
         }
@@ -860,7 +916,7 @@ namespace Coverlet.Core.Instrumentation
       // Keep edge blocks in the branch's exception region and use forward jumps so branches
       // with values left on the stack remain valid. The default block falls through naturally.
       foreach (IGrouping<int, BranchPoint> group in branchPoints
-          .Where(point => point.StartLine != -1 && point.Document is not null && coverableOffsets.Contains(point.EndOffset))
+          .Where(point => point.StartLine != -1 && point.Document is not null && coverableOffsets.Contains(point.EndOffset) && !IsDocumentExcluded(point.Document))
           .GroupBy(point => point.Offset))
       {
         Instruction branch = originalByOffset[group.Key];

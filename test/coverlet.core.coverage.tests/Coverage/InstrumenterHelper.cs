@@ -78,7 +78,8 @@ namespace Coverlet.Core.Tests
                                                            bool disableRestoreModules = false,
                                                            bool skipAutoProps = false,
                                                            string assemblyLocation = null,
-                                                           string[] excludeAttributes = null)
+                                                           string[] excludeAttributes = null,
+                                                           string[] excludeSourceFiles = null)
     {
       if (persistPrepareResultToFile is null)
       {
@@ -112,7 +113,7 @@ namespace Coverlet.Core.Tests
                       "[xunit.*]*",
                       "[coverlet.*]*"
           }).ToArray(),
-        ExcludedSourceFiles = Array.Empty<string>(),
+        ExcludedSourceFiles = excludeSourceFiles ?? Array.Empty<string>(),
         ExcludeAttributes = excludeAttributes ?? Array.Empty<string>(),
         IncludeTestAssembly = true,
         SingleHit = false,
