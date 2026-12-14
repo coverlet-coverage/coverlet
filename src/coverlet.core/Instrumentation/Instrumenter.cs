@@ -881,8 +881,16 @@ namespace Coverlet.Core.Instrumentation
         if (sequencePoint != null && !sequencePoint.IsHidden)
         {
           if (_cecilSymbolHelper.SkipInlineAssignedAutoProperty(_parameters.SkipAutoProps, method,
-                currentInstruction) || IsInsideExcludedMethodSection(sequencePoint) || IsDocumentExcluded(sequencePoint.Document.Url))
+                currentInstruction) || IsInsideExcludedMethodSection(sequencePoint))
           {
+            continue;
+          }
+
+          if (IsDocumentExcluded(sequencePoint.Document.Url))
+          {
+            // No line probe for an excluded file, but the instruction stays a valid branch destination: a branch that
+            // belongs to a regular file may jump to code that lives in an excluded file (for example through #line).
+            coverableOffsets.Add(currentInstruction.Offset);
             continue;
           }
 

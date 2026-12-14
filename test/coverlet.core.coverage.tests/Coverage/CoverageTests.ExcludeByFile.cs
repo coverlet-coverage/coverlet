@@ -39,7 +39,7 @@ namespace Coverlet.CoreCoverage.Tests
         }, [path]);
 
         AssertOnlyRegularFileIsReported(path, "Instrumentation.ExcludeByFile.1.Worker.cs", "Instrumentation.ExcludeByFile.2.Worker.g.cs",
-          "Coverlet.Core.CoverageSamples.Tests.WorkerWithRegularFileFirst");
+          "Coverlet.Core.CoverageSamples.Tests.WorkerWithRegularFileFirst", [9, 10]);
       }
       finally
       {
@@ -66,7 +66,7 @@ namespace Coverlet.CoreCoverage.Tests
         }, [path]);
 
         AssertOnlyRegularFileIsReported(path, "Instrumentation.ExcludeByFile.4.Worker.cs", "Instrumentation.ExcludeByFile.3.Worker.g.cs",
-          "Coverlet.Core.CoverageSamples.Tests.WorkerWithGeneratedFileFirst");
+          "Coverlet.Core.CoverageSamples.Tests.WorkerWithGeneratedFileFirst", [8, 9]);
       }
       finally
       {
@@ -74,7 +74,7 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
-    private static void AssertOnlyRegularFileIsReported(string resultPath, string regularFile, string excludedFile, string className)
+    private static void AssertOnlyRegularFileIsReported(string resultPath, string regularFile, string excludedFile, string className, int[] initializerLines)
     {
       CoverageResult result = TestInstrumentationHelper.GetCoverageResult(resultPath);
 
@@ -87,7 +87,43 @@ namespace Coverlet.CoreCoverage.Tests
       Assert.Contains(document.Lines.Values, line => line.Method.EndsWith("::.ctor()", StringComparison.Ordinal));
 
       int[] lines = document.Lines.Where(x => x.Value.Class == className).Select(x => x.Value.Number).ToArray();
+      // The hand-written initializers must be instrumented explicitly, they cannot be derived from the result itself.
+      Assert.All(initializerLines, number => Assert.Contains(number, lines));
       document.AssertLinesCovered(BuildConfiguration.Debug, lines);
+    }
+
+    [Fact]
+    public void ExcludeByFile_BranchDestinationInExcludedFile_KeepsBranchesOfRegularFile()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<BranchIntoExcludedFile>(async instance =>
+              {
+                await Task.CompletedTask;
+                Assert.Equal(2, (int)instance.Test(1));
+              }, persistPrepareResultToFile: pathSerialize[0], excludeSourceFiles: ["**/Instrumentation.ExcludeByFile.5.Mapped.g.cs"]);
+
+          return 0;
+
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        string[] documents = result.InstrumentedResults.SelectMany(instrumenterResult => instrumenterResult.Documents.Keys).Select(Path.GetFileName).ToArray();
+        Assert.DoesNotContain("Instrumentation.ExcludeByFile.5.Mapped.g.cs", documents);
+
+        Document document = result.Document("Instrumentation.ExcludeByFile.5.LineDirective.cs");
+
+        // The if statement lives in the regular file, only its body is mapped to the excluded file: both branch paths must be reported.
+        Assert.Equal(2, document.Branches.Count(branch => branch.Key.Line == 10));
+        document.AssertBranchesCovered(BuildConfiguration.Debug, (10, 0, 1), (10, 1, 0));
+      }
+      finally
+      {
+        File.Delete(path);
+      }
     }
   }
 }
