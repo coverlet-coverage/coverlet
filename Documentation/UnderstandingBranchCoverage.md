@@ -371,7 +371,18 @@ For more granular control, see the *Excluding From Coverage* section in the rele
 - [#1786 - False positive branch coverage for `if` without `else`](https://github.com/coverlet-coverage/coverlet/issues/1786)
 - [#1751 - False positive due to short-circuiting operators](https://github.com/coverlet-coverage/coverlet/issues/1751)
 - [#1969 - Pattern matching `or` branch coverage alignment](https://github.com/coverlet-coverage/coverlet/issues/1969)
-
+- [#2074 - Runtime async: an await in a catch adds a branch no test can reach (.NET 11.0)](https://github.com/coverlet-coverage/coverlet/issues/2074)
+- [#2077 - Async lambda containing await using reports an unreachable branch on an unconditional return](https://github.com/coverlet-coverage/coverlet/issues/2077)
+- [#2078 - Branch hit counts include paths that were never taken when a loop condition and break share targets](https://github.com/coverlet-coverage/coverlet/issues/2078)
+- [#2079 - Dynamic await reports partial branch coverage for compiler-generated awaiter dispatch](https://github.com/coverlet-coverage/coverlet/issues/2079)
+- [#2080 - Unreachable duplicate null check makes a fully exercised string switch report 83% branch coverage](https://github.com/coverlet-coverage/coverlet/issues/2080)
+- [#2081 - Delegate-cache checks at the first IL instruction are reported as source branches](https://github.com/coverlet-coverage/coverlet/issues/2081)
+- [#2082 - Pattern-based await using counts a generated disposal null guard when DisposeAsync returns Task](https://github.com/coverlet-coverage/coverlet/issues/2082)
+- [#2083 - Custom statically typed awaitable adds an impossible IsCompleted branch to an unconditional await](https://github.com/coverlet-coverage/coverlet/issues/2083)
+- [#2084 - Merging positive hit counts overflows to negative values and turns covered code into uncovered code](https://github.com/coverlet-coverage/coverlet/issues/2084)
+- [#2085 - Three awaited catch handlers leave an unreachable generated dispatch-switch branch in coverage](https://github.com/coverlet-coverage/coverlet/issues/2085)
+- [#2086 - Generic IAsyncDisposable resource leaves a generated boxing/null-guard branch in await using coverage](https://github.com/coverlet-coverage/coverlet/issues/2086)
+- [#2087 - Passing Debug.Assert with an interpolated message reports an unreachable formatting branch](https://github.com/coverlet-coverage/coverlet/issues/2087)
 ---
 
 ## Summary
