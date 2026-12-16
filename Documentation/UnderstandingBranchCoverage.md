@@ -1,32 +1,32 @@
 # Understanding Branch Coverage in Coverlet
 
-This document explains how branch coverage works in coverlet, why certain patterns report more branches than expected, and how to interpret coverage results accurately.
+This document explains how Coverlet measures branch coverage, why compiler-generated code can affect reported branch counts, and how to interpret results when the compiled code differs from the C# source.
 
 ## How Coverlet Measures Branch Coverage
 
-Coverlet is an **IL-based** (Intermediate Language) code coverage tool. This means it analyzes the compiled bytecode rather than the original C# source code. This distinction is important because the C# compiler transforms source code into IL, and the resulting IL often contains more branches than are visible in the source.
+Coverlet is an **IL-based** (Intermediate Language) code coverage tool. It instruments compiled assemblies and analyzes the resulting execution data. The C# compiler can lower a single source construct into several IL instructions, including conditional branches that are not obvious from the source.
 
-### Key Concept: IL vs Source
+Coverlet identifies candidate branch outcomes in IL, maps them to source locations where possible, and filters recognized compiler-generated patterns. It also marks branches unreachable in the method's control-flow graph. These are different steps: a branch can be structurally reachable in the IL graph while its outcome is impossible for the method's values or exception flow.
 
-When you write C# code, the compiler converts it to IL instructions. The IL representation often differs from the source:
+### IL and source code
 
-| Source Code | IL Behavior |
-| ------------- | ------------- |
-| `if (condition)` | Generates a conditional branch instruction (`brfalse`/`brtrue`) |
-| `&&` operator | Generates multiple conditional jumps for short-circuit evaluation |
-| `\|\|` operator | Generates multiple conditional jumps for short-circuit evaluation |
-| `??` operator | Generates null-check branches |
-| `?.` operator | Generates null-check branches |
+Common source constructs can produce conditional IL:
 
-## Common "Unexpected" Branch Patterns
+| Source construct | Common IL behavior |
+| --- | --- |
+| `if (condition)` | A conditional branch such as `brfalse` or `brtrue` |
+| `&&` | Short-circuit conditional branches |
+| `\|\|` | Short-circuit conditional branches |
+| `??` | A null check |
+| `?.` | A null check |
 
-### 1. `if` Statement Without `else` (Issue #1786)
+Compiler version, optimization settings, target framework, and language features can change the emitted IL. The examples below describe common patterns, not a guarantee of an exact branch count for every build.
 
-**What users expect:** An `if` without `else` has only one path.
+## Common Branch Patterns
 
-**What coverlet reports:** Two branches.
+### 1. `if` without `else` ([issue #1786](https://github.com/coverlet-coverage/coverlet/issues/1786))
 
-**Example:**
+An `if` without an `else` still has two outcomes: enter the body or skip it.
 
 ```csharp
 public void Example(bool condition)
@@ -39,53 +39,34 @@ public void Example(bool condition)
 }
 ```
 
-**Why this happens:**
-
-At the IL level, the code compiles to:
+A simplified IL shape is:
 
 ```text
 ldarg.1              // Load 'condition'
-brfalse.s IL_000a    // Branch 1: If false, jump to continuation
-call DoSomething     // Branch 0: Execute if true
+brfalse.s IL_000a    // Branch 1: Jump to continuation when false
+call DoSomething     // Branch 0: Fall through into the body when true
 IL_000a:             // Continuation point
 ret
 ```
 
-The `brfalse.s` instruction has two possible outcomes:
+For this conditional instruction, the fall-through outcome corresponds to `condition == true`, and the jump outcome corresponds to `condition == false`. Branch ordinals identify outcomes in the compiled IL; do not assume ordinal 0 always means false or ordinal 1 always means true.
 
-- **Path 0:** Condition is true → execute the `then` block
-- **Path 1:** Condition is false → skip to continuation
-
-**How to read the branch ordinals:**
-
-- Branch ordinals are assigned from the compiled IL flow, not from the original C# syntax.
-- For this `brfalse.s` pattern, **ordinal 0** is the fall-through path, so it maps to `condition == true`.
-- For this same pattern, **ordinal 1** is the jump target, so it maps to `condition == false`.
-- Ordinals should be treated as per-branch identifiers. Do not assume `0 == false` and `1 == true` in general; the mapping depends on the emitted IL instruction.
-- Having 2 branches for an `if` without `else` is expected at the IL level. Issue #1786 was about **incorrect hit reporting** where both ordinals were incorrectly marked as covered even when only one execution path was taken.
-
-**Fix (implemented):** Coverlet now uses a *trampoline* instrumentation strategy for taken-branch (jump) paths. When `brfalse.s` jumps to the continuation, execution passes through a dedicated trampoline block appended at the end of the method body, which records the hit exclusively for that jump path. Fall-through arrivals at the same continuation instruction no longer trigger the jump-path counter, eliminating the false-positive.
-
-Both paths represent real execution flows that can be tested independently:
+Both outcomes are source-level behavior and can be exercised independently:
 
 ```csharp
-[Fact]
-public void Test_BothBranches()
-{
-    Example(true);   // Covers path 0 (fall-through into then block)
-    Example(false);  // Covers path 1 (jump to continuation — skip block)
-}
+Example(true);   // Enter the body
+Example(false);  // Skip the body
 ```
+
+Earlier instrumentation could count a jump as taken when execution merely fell through to the same target. Coverlet's branch instrumentation was changed to track the taken edge separately in this pattern. The same principle matters when multiple branches share a target: a hit on one edge must not be attributed to another edge just because both lead to the same instruction.
+
+For example, with a loop condition and a `break` that share a target, calling a method with one loop iteration should not mark the loop's later false outcome as executed. Calling it with zero iterations should not mark a conditional inside the loop body as hit. Branch hits represent executed edges, not just arrival at a common target ([issue #2078](https://github.com/coverlet-coverage/coverlet/issues/2078)).
 
 ---
 
-### 2. Short-Circuiting Operators (Issue #1751)
+### 2. Short-circuit operators ([issue #1751](https://github.com/coverlet-coverage/coverlet/issues/1751))
 
-**What users expect:** `if (a && b)` has two branches (true/false).
-
-**What coverlet reports:** Four or more branches.
-
-**Example:**
+Consider:
 
 ```csharp
 public void Example(bool a, bool b)
@@ -97,52 +78,26 @@ public void Example(bool a, bool b)
 }
 ```
 
-**Why this happens:**
+The compiler can emit one conditional branch for `a` and a second conditional branch for `b`. Each instruction has a jump and a fall-through outcome, so Coverlet can report four branch outcomes across the two instructions. These are IL edges, not four independent combinations of the source variables.
 
-The `&&` operator uses short-circuit evaluation. If `a` is false, `b` is never evaluated. The compiler generates IL like this:
+Three inputs are sufficient to exercise all four outcomes in this common lowering:
 
-```text
-ldarg.1              // Load 'a'
-brfalse.s IL_skip    // Branch 1: If a is false, skip to else/continuation
-ldarg.2              // Load 'b'
-brfalse.s IL_skip    // Branch 2: If b is false, skip to else/continuation
-call DoSomething     // Execute if both true
-IL_skip:
-ret
-```
+| Input | Outcomes exercised |
+| --- | --- |
+| `Example(false, true)` | `a` is false; `b` is skipped |
+| `Example(true, false)` | `a` is true; `b` is false |
+| `Example(true, true)` | `a` is true; `b` is true |
 
-This creates **four branch paths**:
-
-| Path | `a` | `b` | Result |
-| ------ | ----- | ----- | -------- |
-| 0 | true | true | Execute `then` block |
-| 1 | true | false | Skip (short-circuit on `b`) |
-| 2 | false | (not evaluated) | Skip (short-circuit on `a`) |
-| 3 | (implicit continuation) | | Continue after block |
-
-**To achieve 100% branch coverage:**
-
-```csharp
-[Fact]
-public void Test_AllBranches()
-{
-    Example(true, true);   // a=true, b=true → executes block
-    Example(true, false);  // a=true, b=false → skips block
-    Example(false, true);  // a=false → skips block (b not evaluated)
-    Example(false, false); // a=false → skips block (b not evaluated)
-}
-```
-
-> **Note:** The last two test cases hit the same branch for `a`, but you need at least three distinct test cases to cover all branches.
+The exact report can vary with compiler lowering. The important point is that short-circuit evaluation means later conditions are not always evaluated.
 
 ---
 
-### 3. Compound Conditions
+### 3. Compound conditions
 
-The branch count increases with each logical operator:
+Compound conditions generally emit more branch outcomes as conditional operators are added. The following counts are illustrative for common compiler output:
 
-| Expression | Approximate Branch Count |
-| ------------ | ------------------------- |
+| Expression | Approximate branch outcomes |
+| --- | ---: |
 | `if (a)` | 2 |
 | `if (a && b)` | 4 |
 | `if (a && b && c)` | 6 |
@@ -150,32 +105,11 @@ The branch count increases with each logical operator:
 | `if (a \|\| b \|\| c)` | 6 |
 | `if ((a && b) \|\| c)` | 6 |
 
-**Example with three conditions:**
-
-```csharp
-public void Example(bool a, bool b, bool c)
-{
-    if (a && b && c)  // Reports 6 branches
-    {
-        DoSomething();
-    }
-}
-```
-
-**Test cases needed for full coverage:**
-
-```csharp
-Example(true, true, true);    // All true → execute block
-Example(true, true, false);   // c is false → skip
-Example(true, false, true);   // b is false → skip (c not evaluated)
-Example(false, true, true);   // a is false → skip (b, c not evaluated)
-```
+Do not treat these as fixed counts across all compiler versions and build configurations. Inspect the coverage report and compiled IL when a result differs from the expected source-level decisions.
 
 ---
 
-### 4. Null-Conditional Operators
-
-**Example:**
+### 4. Null-conditional operator
 
 ```csharp
 public int? Example(string? input)
@@ -184,77 +118,56 @@ public int? Example(string? input)
 }
 ```
 
-**Why this happens:**
-
-The `?.` operator compiles to a null check:
-
-```text
-ldarg.1
-brfalse.s IL_null    // If null, return null
-call get_Length
-box
-ret
-IL_null:
-ldnull
-ret
-```
-
-**Test cases for full coverage:**
+The compiler commonly emits a null check with two outcomes: `input` is null, or it is non-null and `Length` is read.
 
 ```csharp
-Example("hello");  // Non-null path
-Example(null);     // Null path
+Example("hello");  // Non-null outcome
+Example(null);     // Null outcome
 ```
 
 ---
 
-### 5. Null-Coalescing Operator
-
-**Example:**
+### 5. Null-coalescing operator
 
 ```csharp
 public string Example(string? input)
 {
-    return input ?? "default";  // Reports 2 branches
+    return input ?? "default";
 }
 ```
 
-**Test cases for full coverage:**
+The null-coalescing operator commonly emits a check with two outcomes:
 
 ```csharp
-Example("value");  // input is not null
-Example(null);     // input is null, returns "default"
+Example("value");  // Use input
+Example(null);      // Use the fallback
 ```
 
 ---
 
-### 6. Ternary Operator
-
-**Example:**
+### 6. Ternary operator
 
 ```csharp
 public string Example(bool condition)
 {
-    return condition ? "yes" : "no";  // Reports 2 branches
+    return condition ? "yes" : "no";
 }
 ```
 
-**Test cases for full coverage:**
+The condition commonly produces two outcomes:
 
 ```csharp
-Example(true);   // Returns "yes"
-Example(false);  // Returns "no"
+Example(true);   // "yes"
+Example(false);  // "no"
 ```
 
 ---
 
-### 7. Pattern Matching
+### 7. Pattern matching
 
-Pattern matching can produce compiler-lowered branch shapes that differ from source-level intuition.
+Pattern matching can produce compiler-lowered branch shapes that differ from source-level intuition. The exact branch count depends on the generated IL and optimization.
 
-#### `switch` pattern matching
-
-**Example:**
+#### Switch expression
 
 ```csharp
 public string Example(object? obj)
@@ -269,11 +182,9 @@ public string Example(object? obj)
 }
 ```
 
-Each pattern arm can generate one or more IL branches. The exact branch count depends on compiler lowering and optimizations.
+Each pattern arm can produce one or more IL branch outcomes. Use test inputs that exercise the relevant arms, and interpret the report in light of the compiled IL rather than assuming a one-to-one mapping between arms and branches.
 
-#### `is ... or ...` string pattern matching (current behavior)
-
-**Example:**
+#### `is ... or ...` string pattern
 
 ```csharp
 public bool Example(string text)
@@ -282,89 +193,74 @@ public bool Example(string text)
 }
 ```
 
-Coverlet aligns this pattern with `text == "hello" || text == "world"` branch semantics.
-In practice, branch coverage is treated as a single source-level decision with two outcomes:
+Coverlet aligns this pattern with `text == "hello" || text == "world"` branch semantics. It treats the pattern as one source-level decision with a match outcome and a no-match outcome. For full coverage of this pattern, test at least one matching value and one value that matches neither alternative. A separate test for every listed string is not required by this branch model ([issue #1969](https://github.com/coverlet-coverage/coverlet/issues/1969)).
 
-- **match path** (any listed alternative matches, such as `"hello"` or `"world"`)
-- **no-match path** (none of the alternatives match)
+#### String `switch` null checks
 
-Because of this normalization, you do **not** need one test per alternative to reach full branch coverage.
-
-**Coverage rule for this pattern:**
-
-- Run at least one input that matches **any** alternative.
-- Run at least one input that does not match any alternative.
-
-This is sufficient for 100% branch coverage for `text is "a" or "b"`-style string patterns.
-
----
+String switch lowering can include a repeated null check in addition to the switch's source-level cases. Coverlet filters the recognized generated check so that exercising the switch cases does not leave an extra, impossible outcome reported as uncovered ([issue #2080](https://github.com/coverlet-coverage/coverlet/issues/2080)).
 
 ## Compiler-Generated Branches
 
-Coverlet automatically filters out many compiler-generated branches that users cannot directly test. These include:
+Compiler-generated IL can contain conditional paths that do not represent additional decisions in the source. Coverlet filters recognized patterns. The patterns below describe categories addressed by the implementation; they are not a promise that every compiler-generated branch is filtered in every compiler version or language construct.
 
-| Pattern | Filtered By |
-| --------- | ------------ |
-| Async state machine branches | `SkipGeneratedBranchesForAsyncIterator` |
-| `await foreach` disposal | `SkipGeneratedBranchesForAwaitForeach` |
-| `await using` disposal | `SkipGeneratedBranchesForAwaitUsing` |
-| Lambda caching | `SkipLambdaCachedField` |
-| Exception filters | `SkipBranchGeneratedExceptionFilter` |
-| Finally blocks | `SkipBranchGeneratedFinallyBlock` |
+| Compiler-generated pattern | How to interpret it | Related issue or filter |
+| --- | --- | --- |
+| Async iterator state-machine branches | State-machine bookkeeping can add IL branches beyond the source logic. | `SkipGeneratedBranchesForAsyncIterator` |
+| `await foreach` disposal and exception handling | Enumerator disposal and generated exception paths can add branches. | `SkipGeneratedBranchesForAwaitForeach` |
+| `await using` disposal | Generated disposal guards may appear on the `await using` line. The recognized patterns include disposal forms that can involve a pattern-based `DisposeAsync` returning `Task` and generic `IAsyncDisposable` resources with boxing/constrained calls. | `SkipGeneratedBranchesForAwaitUsing`; [#2082](https://github.com/coverlet-coverage/coverlet/issues/2082), [#2086](https://github.com/coverlet-coverage/coverlet/issues/2086) |
+| Async lambda return state | An async lambda containing `await using` can have a generated return-state check attributed to an unconditional return. | [#2077](https://github.com/coverlet-coverage/coverlet/issues/2077) |
+| Awaiter completion and dispatch | Awaiting can generate a completion check or continuation-interface dispatch. A path can be impossible for the awaitable in use, such as a custom awaiter whose `IsCompleted` always returns `true`; dynamic await can also produce generated dispatch paths. | [#2079](https://github.com/coverlet-coverage/coverlet/issues/2079), [#2083](https://github.com/coverlet-coverage/coverlet/issues/2083) |
+| Exception handling in async methods | Awaited catch bodies can generate a catch flag or a handler-selector switch with a default outcome that cannot occur for the method's exception flow. Runtime async and ordinary async state machines can produce different IL shapes. | `SkipBranchGeneratedExceptionFilter`, `SkipBranchGeneratedFinallyBlock`; [#2074](https://github.com/coverlet-coverage/coverlet/issues/2074), [#2085](https://github.com/coverlet-coverage/coverlet/issues/2085) |
+| Delegate caching | A compiler-generated delegate-cache check can appear at the first IL instruction. Its location does not make it a source-level decision. | `SkipLambdaCachedField`; [#2081](https://github.com/coverlet-coverage/coverlet/issues/2081) |
+| Interpolated `Debug.Assert` message formatting | Interpolated-message formatting can introduce a generated branch separate from the assertion condition. | [#2087](https://github.com/coverlet-coverage/coverlet/issues/2087) |
+| Exception filters | Compiler-generated paths for exception filters can be filtered. | `SkipBranchGeneratedExceptionFilter` |
+| Finally blocks | Compiler-generated paths for `finally` blocks can be filtered. | `SkipBranchGeneratedFinallyBlock` |
 
-If you see unexpected branches in async code or LINQ expressions, they may be compiler-generated patterns that coverlet hasn't yet learned to filter. Please [report an issue](https://github.com/coverlet-coverage/coverlet/issues) with a minimal reproduction.
+For example, a method can be fully tested for its source-level success and failure cases while an async lambda's generated state flag still appears as a branch. Similarly, when disposal itself throws, the method's closing brace may correctly have no line hit even though the generated null guard around disposal is not a source-level decision.
 
----
+Filtering is based on recognized IL patterns, not a general proof that all paths are or are not feasible. New compiler versions and language features can introduce new patterns. If an unexpected branch remains, report a minimal reproduction with the target framework, SDK/compiler version, build configuration, coverage output, and relevant IL if available: [Coverlet issues](https://github.com/coverlet-coverage/coverlet/issues).
 
 ## FAQ
 
-### Q: Why does my simple method show so many branches?
+### Why does a simple method show more branches than expected?
 
-**A:** Count the logical operators and null-checks:
+Coverlet measures branch outcomes in compiled IL, not just decisions visible in C#. Short-circuit operators, null checks, switch lowering, async state machines, and other compiler transformations can add or reshape IL branches. Some recognized compiler-generated patterns are filtered, so the final report is not necessarily a direct count of all branch instructions in the assembly.
 
-- Each `&&` adds ~2 branches
-- Each `||` adds ~2 branches
-- Each `?.` adds ~2 branches
-- Each `??` adds ~2 branches
-- Each `if` adds 2 branches
+### Is every reported branch a source-level decision that can be tested?
 
-### Q: Is this a bug in coverlet?
+No. Some reported branches correspond to source-level decisions and should be tested for each meaningful outcome. Compiler-generated code can also contain paths that are structurally present in IL but impossible given the method's values or exception flow. Coverlet filters recognized generated patterns, but the filters are pattern-based and may need updates when compilers introduce new IL shapes.
 
-**A:** For the patterns described above, no. This is how IL-based coverage tools work. The branches exist in the compiled code and represent real execution paths.
+The `IsReachable` value in Coverlet's branch data describes reachability in the method's control-flow graph. It does not by itself prove that an outcome is feasible for every possible value or state of the program.
 
-### Q: How can I achieve 100% branch coverage?
+### How can I get full branch coverage?
 
-**A:** You need to write tests that exercise every possible path through your conditional logic:
+Exercise each meaningful source-level decision outcome. For common patterns:
 
-1. For `if (a && b)`: Test with `(T,T)`, `(T,F)`, and `(F,*)`
-2. For `if (a || b)`: Test with `(F,F)`, `(F,T)`, and `(T,*)`
-3. For `text is "a" or "b"` (string patterns): one matching input and one non-matching input are enough
-4. For null checks: Test with both null and non-null values
+1. For `if (a && b)`, cover `(true, true)`, `(true, false)`, and `(false, *)`.
+2. For `if (a || b)`, cover `(false, false)`, `(false, true)`, and `(true, *)`.
+3. For `text is "a" or "b"`, cover one matching value and one non-matching value.
+4. For null checks, cover both null and non-null inputs where both are valid scenarios.
 
-### Q: Should I aim for 100% branch coverage?
+These are source-level test examples. The exact branch outcomes shown in reports can vary with compiler lowering and Coverlet's recognized generated-code filters.
 
-**A:** It depends on your project requirements. Consider:
+### Should I aim for 100% branch coverage?
 
-- **High-risk code** (financial, security, safety): Aim for high branch coverage
-- **Business logic**: Focus on meaningful test scenarios
-- **UI/Infrastructure code**: Line coverage may be sufficient
+That depends on the project's requirements and risk. High-risk logic may justify a higher target; for other code, focus on meaningful scenarios and the decisions that matter to correctness. A percentage alone does not establish that tests cover the important behaviors.
 
-### Q: Can I exclude certain branches from coverage?
+### Can I exclude code from coverage?
 
-**A:** You can exclude entire methods or classes using attributes:
+You can exclude entire methods or classes with `ExcludeFromCodeCoverage`:
 
 ```csharp
 [ExcludeFromCodeCoverage]
 public void NotCovered() { }
 ```
 
-For more granular control, see the *Excluding From Coverage* section in the relevant integration guide:
+For more granular filtering options, see the *Excluding From Coverage* section in the relevant integration guide:
 [Global Tool](GlobalTool.md#excluding-from-coverage) |
 [MSBuild](MSBuildIntegration.md#excluding-from-coverage) |
 [VSTest](VSTestIntegration.md#advanced-options-supported-via-runsettings) |
 [MTP](Coverlet.MTP.Integration.md#excluding-from-coverage).
-
----
 
 ## Related Issues
 
@@ -379,20 +275,21 @@ For more granular control, see the *Excluding From Coverage* section in the rele
 - [#2081 - Delegate-cache checks at the first IL instruction are reported as source branches](https://github.com/coverlet-coverage/coverlet/issues/2081)
 - [#2082 - Pattern-based await using counts a generated disposal null guard when DisposeAsync returns Task](https://github.com/coverlet-coverage/coverlet/issues/2082)
 - [#2083 - Custom statically typed awaitable adds an impossible IsCompleted branch to an unconditional await](https://github.com/coverlet-coverage/coverlet/issues/2083)
-- [#2084 - Merging positive hit counts overflows to negative values and turns covered code into uncovered code](https://github.com/coverlet-coverage/coverlet/issues/2084)
 - [#2085 - Three awaited catch handlers leave an unreachable generated dispatch-switch branch in coverage](https://github.com/coverlet-coverage/coverlet/issues/2085)
 - [#2086 - Generic IAsyncDisposable resource leaves a generated boxing/null-guard branch in await using coverage](https://github.com/coverlet-coverage/coverlet/issues/2086)
 - [#2087 - Passing Debug.Assert with an interpolated message reports an unreachable formatting branch](https://github.com/coverlet-coverage/coverlet/issues/2087)
+
 ---
 
 ## Summary
 
 | Behavior | Explanation |
-| ---------- | ------------- |
-| `if` without `else` shows 2 branches | The IL has both "then" and "skip" paths |
-| `&&` creates multiple branches | Short-circuit evaluation generates separate jumps |
-| `\|\|` creates multiple branches | Short-circuit evaluation generates separate jumps |
-| `?.` shows 2 branches | Null check creates a branch |
-| `??` shows 2 branches | Null coalescing creates a branch |
+| --- | --- |
+| `if` without `else` has two outcomes | The condition can enter the body or skip it. |
+| `&&` and `||` can produce multiple branch outcomes | Short-circuit evaluation emits multiple conditional IL edges. |
+| `?.` and `??` commonly produce null-check outcomes | The compiler emits paths for null and non-null values. |
+| Pattern matching can have compiler-dependent branch shapes | Switch lowering may add or remove IL branches; Coverlet filters recognized generated patterns. |
+| Async code may contain generated branches | Await, exception handling, async lambdas, and asynchronous disposal can introduce IL paths beyond source-level decisions. |
+| Branch hits correspond to executed edges | Shared destinations do not mean every incoming edge was executed. |
 
-**Key takeaway:** Coverlet reports IL-level branches, which reflect the actual execution paths in compiled code. This provides accurate coverage of all possible code paths, even those implicit in the source code.
+**Key takeaway:** Coverlet measures branch behavior in compiled IL and filters known compiler-generated patterns. Use the report to find meaningful source-level outcomes to test, while accounting for compiler-generated paths and the compiler/runtime version used to build the assembly.
