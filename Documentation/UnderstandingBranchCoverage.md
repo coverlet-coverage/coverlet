@@ -199,6 +199,8 @@ Coverlet aligns this pattern with `text == "hello" || text == "world"` branch se
 
 String switch lowering can include a repeated null check in addition to the switch's source-level cases. Coverlet filters the recognized generated check so that exercising the switch cases does not leave an extra, impossible outcome reported as uncovered ([issue #2080](https://github.com/coverlet-coverage/coverlet/issues/2080)).
 
+---
+
 ## Compiler-Generated Branches
 
 Compiler-generated IL can contain conditional paths that do not represent additional decisions in the source. Coverlet filters recognized patterns. The patterns below describe categories addressed by the implementation; they are not a promise that every compiler-generated branch is filtered in every compiler version or language construct.
@@ -219,6 +221,8 @@ Compiler-generated IL can contain conditional paths that do not represent additi
 For example, a method can be fully tested for its source-level success and failure cases while an async lambda's generated state flag still appears as a branch. Similarly, when disposal itself throws, the method's closing brace may correctly have no line hit even though the generated null guard around disposal is not a source-level decision.
 
 Filtering is based on recognized IL patterns, not a general proof that all paths are or are not feasible. New compiler versions and language features can introduce new patterns. If an unexpected branch remains, report a minimal reproduction with the target framework, SDK/compiler version, build configuration, coverage output, and relevant IL if available: [Coverlet issues](https://github.com/coverlet-coverage/coverlet/issues).
+
+---
 
 ## FAQ
 
@@ -257,10 +261,12 @@ public void NotCovered() { }
 ```
 
 For more granular filtering options, see the *Excluding From Coverage* section in the relevant integration guide:
-[Global Tool](GlobalTool.md#excluding-from-coverage) |
-[MSBuild](MSBuildIntegration.md#excluding-from-coverage) |
-[VSTest](VSTestIntegration.md#advanced-options-supported-via-runsettings) |
-[MTP](Coverlet.MTP.Integration.md#excluding-from-coverage).
+- [Global Tool](GlobalTool.md#excluding-from-coverage)
+- [MSBuild](MSBuildIntegration.md#excluding-from-coverage)
+- [VSTest](VSTestIntegration.md#advanced-options-supported-via-runsettings)
+- [MTP](Coverlet.MTP.Integration.md#excluding-from-coverage)
+
+---
 
 ## Related Issues
 
