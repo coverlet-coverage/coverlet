@@ -2,104 +2,86 @@
 
 ## Versioning strategy
 
-Coverlet is versioned with Semantic Versioning [2.0.0](https://semver.org/#semantic-versioning-200) that states:
+Coverlet follows [Semantic Versioning 2.0.0](https://semver.org/#semantic-versioning-200):
 
-```text
-Given a version number MAJOR.MINOR.PATCH, increment the:
+- Increment MAJOR for incompatible API changes.
+- Increment MINOR for backwards-compatible functionality.
+- Increment PATCH for backwards-compatible bug fixes.
+- Pre-release and build metadata labels may be used as described by SemVer.
 
-MAJOR version when you make incompatible API changes,
-MINOR version when you add functionality in a backwards-compatible manner, and
-PATCH version when you make backwards-compatible bug fixes.
-Additional labels for pre-release and build metadata are available as extensions to the MAJOR.MINOR.PATCH format.
-```
+Coverlet publishes these NuGet packages:
 
-We release 4 components as NuGet packages:
+- `coverlet.msbuild`
+- `coverlet.console`
+- `coverlet.collector`
+- `coverlet.MTP`
 
-* **coverlet.msbuild.nupkg**
-* **coverlet.console.nupkg**
-* **coverlet.collector.nupkg**
-* **coverlet.MTP.nupkg**
+`coverlet.msbuild.tasks` is an assembly in the `coverlet.msbuild` package, not a separate package. Confirm the release pipeline's package list against the packages actually published before each release.
 
-## How to manually compare latest release with nightly build
+## Compare the latest release with a nightly build
 
-Before creating a new release it makes sense to test the new release against a benchmark repository. This can help to determine bugs that haven't been found
-by the unit/integration tests. Therefore, coverage of the latest release is compared with our nightly build.
+Before a release, compare coverage results from the latest released version and the nightly build against a benchmark repository. This can reveal regressions that unit and integration tests may not catch.
 
-In the following example the benchmark repository kiota (<https://github.com/microsoft/kiota>) is used which already uses coverlet for coverage.
+The example below uses [Microsoft Kiota](https://github.com/microsoft/kiota), which uses Coverlet for coverage.
 
-1. Clone the benchmark repository (<https://github.com/microsoft/kiota>)
-2. Check if latest coverlet version is used by the project, otherwise add coverlet to the project (<https://github.com/coverlet-coverage/coverlet#installation>).
-3. Create coverage report for latest coverlet version:
+1. Clone the benchmark repository.
+2. Check that its test projects use the latest released Coverlet package. If needed, follow the [installation instructions](https://github.com/coverlet-coverage/coverlet#installation).
+3. Run the tests and retain the coverage report:
+   ```shell
+   dotnet test --collect:"XPlat Code Coverage"
+   ```
+4. Update the test projects to use the latest nightly build by following [ConsumeNightlyBuild.md](https://github.com/coverlet-coverage/coverlet/blob/master/Documentation/ConsumeNightlyBuild.md).
+5. Rerun the tests with the same configuration.
+6. Compare the reports and investigate material differences.
 
-    ```shell
-    dotnet test --collect:"XPlat Code Coverage"
-    ```
+Also compare performance against the previous release using [BenchmarkHistory.md](BenchmarkHistory.md). Run both benchmarks on the same dedicated hardware and investigate material regressions.
 
-4. Update the test projects with the latest nightly build version of coverlet
-(<https://github.com/coverlet-coverage/coverlet/blob/master/Documentation/ConsumeNightlyBuild.md>).
+## Release process
 
-5. Create coverage report for nightly build version by rerunning the tests:
+The `eng/azure-prep-release.yml` Azure DevOps pipeline is the source of truth for building, signing, SBOM generation, package creation, and validation. The release owner reviews the resulting artifacts and metadata before publishing to nuget.org.
 
-    ```shell
-    dotnet test --collect:"XPlat Code Coverage"
-    ```
+### Prepare the release
 
-6. Check for differences in the coverage reports.
+1. Update `version.json`: remove the `-preview.{height}` suffix and set the intended release version.
+2. Open a PR and merge the version change to `master`.
+3. Check out the merged commit from the upstream repository, not a fork. Verify the repository and commit with `git log -5`; package metadata must point to the upstream repository.
+4. Run the release preparation pipeline against that commit.
 
-## How to manually release packages to nuget.org
+### Required pipeline order
 
-This is the steps to release new packages to nuget.org
+The pipeline must run these steps in order:
 
-1. Update projects version file `<root>\version.json` (remove `-preview.{height}` and adjust version)
+1. Restore tools and dependencies, then build the release configuration with public release settings.
+2. Create unsigned staging packages without rebuilding or generating the MSBuild-time SBOM. The package layouts include dependencies that do not necessarily come from the build output directory.
+3. Extract each package, sign its Coverlet DLLs and executables and Mono.Cecil DLLs, and verify those Authenticode signatures and expected Coverlet assemblies. Other dependencies retain their original signatures, if any.
+4. Generate an SPDX 2.2 SBOM for each signed package layout, using its NuGet ID and version, and embed it in that package. Repack without changing the signed binaries.
+5. Sign each `.nupkg` without recursively signing its contents. Verify the NuGet signature and the packaged Coverlet and Mono.Cecil signatures.
+6. Check the package inventory and compare SHA-1 and SHA-256 SBOM checksums against every DLL extracted from the signed packages. Validate the embedded SBOM with `sbom-tool`. Fail on missing or mismatched files. This addresses the reported symptom in [issue #2103](https://github.com/coverlet-coverage/coverlet/issues/2103); its historical cause has not been established.
+7. Retain the packages, symbol packages, SBOMs, and validation results as pipeline artifacts. Only after validation, push packages and any symbol packages to the internal nightly feed. Publishing to nuget.org is a separate approved step.
 
-    Do a PR and merge to master.
+**SBOM checksum rule:** signing changes assembly bytes. Generate the SBOM from the final signed package contents, and validate it against the DLLs extracted from the signed package. Do not modify those binaries after SBOM generation.
 
-1. Clone repo, **remember to build packages from master and not from your fork or metadata links will point to your forked repo.** . Run `git log -5` from repo root to verify last commit.
+### Release review and publication
 
-1. From new cloned, aligned and versions updated repo root run build command
+Before publishing, review:
 
-  ```shell
-  dotnet pack -c release /p:TF_BUILD=true /p:PublicRelease=true
-  ...
-  coverlet.core net8.0 succeeded (0,3s) → artifacts\bin\coverlet.core\release_net8.0\coverlet.core.dll
-  coverlet.core net9.0 succeeded (0,3s) → artifacts\bin\coverlet.core\release_net9.0\coverlet.core.dll
-  coverlet.core net10.0 succeeded (0,3s) → artifacts\bin\coverlet.core\release_net10.0\coverlet.core.dll
-  coverlet.msbuild.tasks net9.0 succeeded (0,3s) → artifacts\bin\coverlet.msbuild.tasks\release_net9.0\coverlet.msbuild.tasks.dll
-  coverlet.MTP net8.0 succeeded (0,3s) → artifacts\bin\coverlet.MTP\release_net8.0\coverlet.MTP.dll
-  coverlet.console net10.0 succeeded (0,3s) → artifacts\bin\coverlet.console\release_net10.0\coverlet.console.dll
-  coverlet.core netstandard2.0 succeeded (0,1s) → artifacts\bin\coverlet.core\release_netstandard2.0\coverlet.core.dll
-  coverlet.msbuild.tasks net10.0 succeeded (0,5s) → artifacts\bin\coverlet.msbuild.tasks\release_net10.0\coverlet.msbuild.tasks.dll
-  coverlet.collector net10.0 succeeded (0,5s) → artifacts\bin\coverlet.collector\release_net10.0\coverlet.collector.dll
-  coverlet.MTP net10.0 succeeded (0,5s) → artifacts\bin\coverlet.MTP\release_net10.0\coverlet.MTP.dll
-  coverlet.collector net9.0 succeeded (0,6s) → artifacts\bin\coverlet.collector\release_net9.0\coverlet.collector.dll
-  coverlet.console net9.0 succeeded (0,3s) → artifacts\bin\coverlet.console\release_net9.0\coverlet.console.dll
-  coverlet.console net8.0 succeeded (0,4s) → artifacts\bin\coverlet.console\release_net8.0\coverlet.console.dll
-  coverlet.msbuild.tasks net8.0 succeeded (0,5s) → artifacts\bin\coverlet.msbuild.tasks\release_net8.0\coverlet.msbuild.tasks.dll
-  coverlet.collector net8.0 succeeded (0,4s) → artifacts\bin\coverlet.collector\release_net8.0\coverlet.collector.dll
-  coverlet.console net8.0 succeeded (0,0s) → artifacts\publish\coverlet.console\release_net8.0\
-  coverlet.MTP netstandard2.0 succeeded (0,2s) → artifacts\bin\coverlet.MTP\release_netstandard2.0\coverlet.MTP.dll
-  coverlet.console net10.0 succeeded (0,0s) → artifacts\publish\coverlet.console\release_net10.0\
-  coverlet.msbuild.tasks netstandard2.0 succeeded (0,1s) → artifacts\bin\coverlet.msbuild.tasks\release_netstandard2.0\coverlet.msbuild.tasks.dll
-  coverlet.console net9.0 succeeded (0,1s) → artifacts\publish\coverlet.console\release_net9.0\
-  ...
-  ```
+- The source repository, commit, version, and package inventory.
+- Successful signature verification for the packaged Coverlet and Mono.Cecil binaries and NuGet packages.
+- SBOM presence and checksum agreement with the packaged DLLs.
+- Package and symbol-package inventory, and package metadata including repository and project URLs, license, and deterministic-build information.
+- The intended feed and publication approval.
 
-1. Sign nuget packages using sign <https://www.nuget.org/packages/sign>
+Publish the approved `.nupkg` files to [nuget.org](https://www.nuget.org/). Publish symbol packages if they are part of the release. Do not publish `.snupkg` files as ordinary NuGet packages unless the selected publishing method explicitly supports symbol packages.
 
-```powershell
-sign code azure-key-vault **/*.nupkg --base-directory [ROOT-DIRECTORY]\artifacts\package\release\ --file-digest sha256 --description Coverlet --description-url https://github.com/coverlet-coverage/coverlet `
- --azure-key-vault-url [KEYVAULT-URL] `
- --azure-key-vault-client-id [CLIENT-ID] `
- --azure-key-vault-tenant-id [TENANT-ID] `
- --azure-key-vault-client-secret [KEYVAULT-SECRET] `
- --azure-key-vault-certificate [CERT-FRIENDLY-NAME]
-```
+### Signing configuration
 
-1. Upload *.nupkg files to Nuget.org site. **Check all metadata(url links, deterministic build etc...) before "Submit"**
+Configure the pipeline's `signingServiceConnection` parameter with an Azure Resource Manager service connection using workload identity federation. The `AzureCLI@2` task authenticates with that connection; the pinned `sign code artifact-signing` tool uses its Azure CLI credential. Grant the identity the Artifact Signing Certificate Profile Signer role for the profile. Configure pipeline variables `ArtifactSigningEndpoint`, `ArtifactSigningAccount`, and `ArtifactSigningCertificateProfile` with the Artifact Signing service endpoint, account name, and certificate profile. Do not put credentials in YAML or use a client secret. See the [Artifact Signing integration documentation](https://github.com/dotnet/sign/blob/main/docs/artifact-signing-integration.md) and [issue #1841](https://github.com/coverlet-coverage/coverlet/issues/1841).
 
-1. **On your fork**:
-    * Align to master
-    * Bump version by one (fix part) and re-add `-preview.{height}`
-    * Create release on repo <https://github.com/coverlet-coverage/coverlet/releases>
-    * Update the [Release Plan](https://github.com/coverlet-coverage/coverlet/blob/master/Documentation/ReleasePlan.md)(this document) and [ChangeLog](https://github.com/coverlet-coverage/coverlet/blob/master/Documentation/Changelog.md)
-    * Do PR and merge
+The service connection, Artifact Signing account/profile, and internal feed permissions must be provisioned before running the pipeline. Retain the pipeline run and review the `release-packages` and `release-sboms` artifacts before the separate nuget.org publication.
+
+## After the release
+
+1. On the fork, align with upstream `master`.
+2. Bump the patch version and restore the `-preview.{height}` suffix for nightly builds.
+3. Create the release on the [Coverlet releases page](https://github.com/coverlet-coverage/coverlet/releases).
+4. Update the [Release Plan](https://github.com/coverlet-coverage/coverlet/blob/master/Documentation/ReleasePlan.md) and [Changelog](https://github.com/coverlet-coverage/coverlet/blob/master/Documentation/Changelog.md) in a PR, then merge it.
