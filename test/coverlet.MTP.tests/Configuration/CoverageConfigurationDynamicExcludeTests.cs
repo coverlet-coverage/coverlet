@@ -194,9 +194,7 @@ public sealed class CoverageConfigurationDynamicExcludeTests
 
     string[] result = config.GetExcludeFilters();
 
-    // [coverlet.core] maps to [coverlet.core]* (two segments, kept exact),
-    // but it is pruned as redundant because [coverlet.*]* (the baseline) already covers it.
-    // [xunit.core] maps to [xunit.core]* (two segments, kept exact).
+    // The exact coverlet.core filter is redundant because the baseline already covers it.
     Assert.Single(result, f => f == "[coverlet.*]*");
     Assert.DoesNotContain("[coverlet.core]*", result);
     Assert.Contains("[xunit.core]*", result);
@@ -268,9 +266,34 @@ public sealed class CoverageConfigurationDynamicExcludeTests
 
     string[] result = config.GetExcludeFilters();
 
-    Assert.Contains("[xunit.v3.*]*", result);
+    Assert.Contains("[xunit.v3.core]*", result);
+    Assert.DoesNotContain("[xunit.v3.*]*", result);
     Assert.Contains("[testhost]*", result);
     Assert.Contains("[Microsoft.Testing.Extensions.MSBuild]*", result);
+  }
+
+  [Fact]
+  public void WhenDependencySharesSutPrefixThenOnlyExactDependencyIsExcluded()
+  {
+    _mockProcessAssemblyHelper
+      .Setup(x => x.GetDepsJsonAssemblyNames(s_fakeModuleDir, TestAssemblyName))
+      .Returns(["Serilog.Sinks.Console"]);
+    _mockProcessAssemblyHelper
+      .Setup(x => x.GetLoadedAssemblyNames(TestAssemblyName))
+      .Returns(["Serilog.Sinks.Console"]);
+
+    var config = new CoverageConfiguration(
+      _mockCommandLineOptions.Object,
+      configFileSettings: null,
+      testModulePath: FakeModulePath,
+      logger: _mockLogger.Object,
+      processAssemblyHelper: _mockProcessAssemblyHelper.Object);
+
+    string[] result = config.GetExcludeFilters();
+
+    Assert.Single(result, filter => filter == "[Serilog.Sinks.Console]*");
+    Assert.DoesNotContain("[Serilog.Sinks.*]*", result);
+    Assert.DoesNotContain("[Serilog.Sinks.Repro]*", result);
   }
 
   #endregion
