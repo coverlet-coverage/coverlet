@@ -3,21 +3,21 @@
   "isRoot": true,
   "tools": {
     "dotnet-reportgenerator-globaltool": {
-      "version": "5.6.1",
+      "version": "5.6.3",
       "commands": [
         "reportgenerator"
       ],
       "rollForward": false
     },
     "dotnet-ilverify": {
-      "version": "11.0.0",
+      "version": "11.0.1",
       "commands": [
         "ilverify"
       ],
       "rollForward": false
     },
     "nbgv": {
-      "version": "3.10.94",
+      "version": "3.11.202-beta",
       "commands": [
         "nbgv"
       ],
@@ -31,7 +31,7 @@
       "rollForward": false
     },
     "sign": {
-      "version": "0.9.1-beta.26552.4",
+      "version": "0.9.1-beta.26608.1",
       "commands": [
         "sign"
       ],
