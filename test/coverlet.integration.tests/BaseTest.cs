@@ -5,11 +5,11 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Xml.Linq;
 using Coverlet.Core;
 using Coverlet.Tests.Utils;
-using Newtonsoft.Json;
 using NuGet.Packaging;
 using Xunit;
 using Xunit.Sdk;
@@ -20,6 +20,7 @@ namespace Coverlet.Integration.Tests
   public abstract class BaseTest
   {
     private static int s_folderSuffix;
+    private static readonly JsonSerializerOptions s_coverageJsonOptions = new() { IncludeFields = true, PropertyNameCaseInsensitive = true };
     private protected readonly ITestOutputHelper _output;
 
     protected BaseTest(ITestOutputHelper output)
@@ -245,6 +246,9 @@ $@"<?xml version=""1.0"" encoding=""utf-8"" ?>
       return runsettingsPath;
     }
 
+    private protected static Modules? DeserializeCoverage(string json) =>
+      JsonSerializer.Deserialize<Modules>(json, s_coverageJsonOptions);
+
     private protected void AssertCoverage(ClonedTemplateProject clonedTemplateProject, string filter = "coverage.json", string standardOutput = "")
     {
       if (TestUtils.GetAssemblyBuildConfiguration() == BuildConfiguration.Debug)
@@ -252,7 +256,7 @@ $@"<?xml version=""1.0"" encoding=""utf-8"" ?>
         bool coverageChecked = false;
         foreach (string coverageFile in clonedTemplateProject.GetFiles(filter))
         {
-          Classes? document = JsonConvert.DeserializeObject<Modules>(File.ReadAllText(coverageFile))?.Document("DeepThought.cs");
+          Classes? document = DeserializeCoverage(File.ReadAllText(coverageFile))?.Document("DeepThought.cs");
           if (document != null)
           {
             document.Class("Coverlet.Integration.Template.DeepThought")

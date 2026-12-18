@@ -980,7 +980,7 @@ public sealed class CoverageConfigurationTests
   public void DeterministicReportReturnsTrueWhenOptionSet()
   {
     // Arrange
-    _mockCommandLineOptions.Setup(x => x.IsOptionSet("coverlet-deterministic-report")).Returns(true);
+    _mockCommandLineOptions.Setup(x => x.IsOptionSet(CoverletOptionNames.DeterministicReport)).Returns(true);
 
     var config = new CoverageConfiguration(_mockCommandLineOptions.Object, _mockLogger.Object);
 
@@ -989,6 +989,20 @@ public sealed class CoverageConfigurationTests
 
     // Assert
     Assert.True(result);
+  }
+
+  [Theory]
+  [InlineData(false, false, false)]
+  [InlineData(false, true, true)]
+  [InlineData(true, false, true)]
+  [InlineData(true, true, true)]
+  public void DeterministicReportUsesCommandLineOrConfigValue(bool optionSet, bool configValue, bool expected)
+  {
+    _mockCommandLineOptions.Setup(x => x.IsOptionSet(CoverletOptionNames.DeterministicReport)).Returns(optionSet);
+    var settings = new CoverletMTPSettings { IsFromConfigFile = true, DeterministicReport = configValue };
+    var config = new CoverageConfiguration(_mockCommandLineOptions.Object, settings, testModulePath: null, _mockLogger.Object);
+
+    Assert.Equal(expected, config.DeterministicReport);
   }
 
   [Fact]
