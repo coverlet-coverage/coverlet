@@ -3,10 +3,13 @@
 This is a .NET based repository that contains the coverlet projects for code coverage collection. Please follow these guidelines when contributing:
 
 ## General Guidelines
+
 - Always ask before creating any documentation files (e.g., `.md`, `.txt`, `.rst`). Prioritize code and test changes only.
 - Always ask for explicit approval before running any tests (`dotnet test`, integration tests, test scripts, coverage test runs, or equivalent). User prefers to run tests manually and does not want me to execute test runs unless explicitly requested.
 - Create a single, well-organized proposal or resolution document per issue, located in `Documentation/Plans/`. This folder is Git-ignored and local-only; documents are NOT uploaded to GitHub.
 - Stop deep analysis once effort/usage for a topic reaches about 60%, and keep investigation focused and efficient.
+- Do not use `rg` (ripgrep) commands because it is not available in the user's environment; use available alternatives instead.
+- Before continuing broader analysis/searches, verify the result of the most recent code update first (e.g., compile check/result verification).
 - Use ILVerify as a local dotnet tool for future IL investigations.
 
 ## Code Standards
@@ -152,7 +155,7 @@ This codebase uses **TWO different ILogger interfaces** with different signature
 // BAD - Microsoft.Testing.Platform.Logging.ILogger does NOT have EventId
 _mockLogger.Verify(x => x.Log(LogLevel.Information, It.IsAny<EventId>(), // ⚠️ EventId does NOT exist in MTP LOGGER
      It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
-     
+
 ✅ **CORRECT** - Uses actual MTP ILogger API signature (async methods):
 // GOOD - Microsoft.Testing.Platform.Logging.ILogger uses simple async methods
 _mockLogger.Verify(x => x.LogInformationAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -165,6 +168,7 @@ _mockLogger.Verify(x => x.LogInformationAsync(It.Is<string>(s => s.Contains("exp
 _mockLogger.Verify(x => x.Log(LogLevel.Information, It.Is<string>(s => s.Contains("Coverage reports generated")), It.IsAny<Exception?>(), It.IsAny<Func<string, Exception?, string>>()), Times.Once);
 
 **Verification Checklist:**
+
 - [ ] I have searched for the interface definition using `get_symbols_by_name`.
 - [ ] I have reviewed existing usage in the codebase using `code_search`.
 - [ ] I have verified the actual method signatures.
@@ -178,7 +182,7 @@ _mockLogger.Verify(x => x.Log(LogLevel.Information, It.Is<string>(s => s.Contain
 When mocking interfaces, **reference actual adapter implementations** in the codebase:
 
 - `src/coverlet.MTP/Logging/CoverletLoggerAdapter.cs` - Shows how to use `Microsoft.Testing.Platform.Logging.ILogger`.
-- `src/coverlet.collector/DataCollection/CoverletLogger.cs` - Shows how to use VSTest platform logger.
+- `src//coverlet.collector/DataCollection/CoverletLogger.cs` - Shows how to use VSTest platform logger.
 - `src/coverlet.console/Logging/ConsoleLogger.cs` - Shows coverlet's internal `ILogger` implementation.
 - `src/coverlet.core/Abstractions/ILogger.cs` - Coverlet's internal logger interface.
 
@@ -194,6 +198,7 @@ public void LogInformation(string message, bool important = false)
         _logger.LogInformation(message);
     }
 }
+
 ### Test Generation Verification (Critical Rule)
 
 **Before generating any test, you MUST:**
@@ -216,12 +221,14 @@ public void LogInformation(string message, bool important = false)
    - Verify all assertions remain valid.
 
 **Red Flags for Duplicate Tests:**
+
 - Multiple test methods testing the same validation with different input values (use `[Theory]` instead).
 - Test names that differ only in the input value (should be parameterized).
 - Tests that assert the same behavior on the same method.
 - Test classes with overlapping responsibilities for the same production code.
 
 **Validation Checklist Before Generating Tests:**
+
 - [ ] I have searched for existing tests using `code_search`.
 - [ ] I have reviewed existing test files in the same test project.
 - [ ] I have identified which existing tests cover similar scenarios.
@@ -259,6 +266,7 @@ For this repo's xUnit v3 Microsoft.Testing.Platform test apps, use xUnit-specifi
 **When resolving issues, limit documentation to ONE comprehensive document ONLY.**
 
 #### Rule
+
 - Create a **single, well-organized proposal or resolution document** per issue
 - Document location: **`Documentation/Plans/Issue-[IssueNumber]-Resolution.md`**
 - This folder (`Documentation/Plans/`) is Git-ignored and local-only; documents are NOT uploaded to GitHub
@@ -266,6 +274,7 @@ For this repo's xUnit v3 Microsoft.Testing.Platform test apps, use xUnit-specifi
 - No separate reference files or supporting documentation
 
 #### What Goes Into the Single Document
+
 The one comprehensive document MUST include:
 
 1. **Executive Summary** (top section)
@@ -304,11 +313,13 @@ The one comprehensive document MUST include:
    - Related issues/PRs
 
 #### Naming Convention
+
 - **Format:** `Issue-[NUMBER]-Resolution.md`
 - **Example:** `Documentation/Plans/Issue-1969-Resolution.md`
 - **Location:** `Documentation/Plans/` (ignored by Git)
 
 #### What NOT to Do
+
 ❌ Don't create multiple summary documents (`EXECUTIVE_BRIEFING.md`, `WORK_PACKAGE_SUBMISSION.md`, etc.)
 ❌ Don't create separate guides (`MASTER_GUIDE.md`, `QUICK_REFERENCE_GUIDE.md`, etc.)
 ❌ Don't create navigation indices or indices (`DOCUMENTATION_INDEX.md`, `COMPLETE_DOCUMENT_INDEX.md`, etc.)
@@ -356,6 +367,7 @@ The one comprehensive document MUST include:
 **ALWAYS ask the user BEFORE creating any documentation files.**
 
 #### Rule: Explicit Approval Required
+
 - ❌ **NEVER create documentation files without explicit user request**
 - ✅ **ALWAYS ask:** "Should I create documentation for [specific purpose]?"
 - ✅ **Wait for approval** before generating any files
@@ -363,7 +375,9 @@ The one comprehensive document MUST include:
 - ✅ **Suggest alternatives:** "Would code comments be sufficient instead?"
 
 #### Rationale
+
 Documentation is only valuable if explicitly requested. Unsolicited documentation:
+
 - Creates unnecessary files
 - Clutters the workspace
 - Wastes developer time
@@ -371,7 +385,9 @@ Documentation is only valuable if explicitly requested. Unsolicited documentatio
 - Dilutes focus on code quality
 
 #### What Counts as "Documentation"
+
 The following require explicit approval:
+
 - ✅ `.md` files (markdown, guides, proposals)
 - ✅ `.txt` files (reference documents)
 - ✅ `.rst` files (reStructuredText)
@@ -381,7 +397,9 @@ The following require explicit approval:
 - ✅ Any file intended for human reading (not code)
 
 #### What Does NOT Require Approval
+
 The following are code and do not need explicit documentation approval:
+
 - ✅ Source code files (`.cs`)
 - ✅ Test files (`.cs`)
 - ✅ Configuration files (`.json`, `.xml`, `.config`)
@@ -405,7 +423,7 @@ User: "I don't need all these docs..."
 ```text
 User: "Implement feature X"
 Copilot: [Creates feature code]
-         "Code implementation complete. Would you like me to create 
+         "Code implementation complete. Would you like me to create
           documentation? (e.g., usage guide, implementation details)"
 User: "No, code is clear enough. Just add inline comments if needed."
 Copilot: [Adds code comments where helpful]
@@ -415,6 +433,7 @@ Copilot: [Adds code comments where helpful]
 #### When to Ask
 
 **Always ask BEFORE creating:**
+
 1. Any `.md`, `.txt`, or `.rst` file
 2. Summary or overview documents
 3. Navigation guides or indices
@@ -423,6 +442,7 @@ Copilot: [Adds code comments where helpful]
 6. Anything outside the primary code deliverable
 
 **OK without asking:**
+
 1. Code comments (within `.cs` files)
 2. XML documentation (within `.cs` files)
 3. Inline explanations (within code)
