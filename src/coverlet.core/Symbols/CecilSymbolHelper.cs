@@ -610,6 +610,13 @@ namespace Coverlet.Core.Symbols
 
           (USE DELEGATE FIELD)
           IL_00a2: call class [System.Runtime]System.Collections.Generic.IEnumerable`1<!!1> [System.Linq]System.Linq.Enumerable::Select<object, object>(class [System.Runtime]System.Collections.Generic.IEnumerable`1<!!0>, class [System.Runtime]System.Func`2<!!0, !!1>)
+
+          A capturing lambda is cached in an instance field of its display class, so the check uses ldfld
+
+          IL_002c: ldloc.0
+          IL_002d: ldfld class [System.Runtime]System.Func`2<int32, bool> C/'<>c__DisplayClass0_0'::'<>9__0'
+          IL_0032: dup
+          IL_0033: brtrue.s IL_004c
        */
 
       Instruction current = instruction.Previous;
@@ -619,7 +626,7 @@ namespace Coverlet.Core.Symbols
         // https://github.com/dotnet/roslyn/blob/master/src/Compilers/CSharp/Portable/Symbols/Synthesized/GeneratedNames.cs#L145
         // Cecil may surface the operand as FieldDefinition or FieldReference depending on whether the type is in the
         // same module (FieldDefinition) or referenced from another assembly (FieldReference). Both must be handled.
-        if (current.OpCode == OpCodes.Ldsfld && IsLambdaCachedField(current.Operand))
+        if ((current.OpCode == OpCodes.Ldsfld || current.OpCode == OpCodes.Ldfld) && IsLambdaCachedField(current.Operand))
         {
           return true;
         }
