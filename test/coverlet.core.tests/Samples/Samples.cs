@@ -492,4 +492,48 @@ namespace Coverlet.Core.Samples.Tests
 
         private static int Map(int value) => value + 1;
     }
+
+    // Sample for https://github.com/coverlet-coverage/coverlet/issues/2070
+    // A capturing lambda inside a loop (a foreach collection expression counts) is
+    // cached in an instance field of its display class (ldfld, dup, brtrue.s).
+    public class DelegateCacheInDisplayClass
+    {
+        private object _value = null;
+
+        public int CountInForEach(IEnumerable<int> values, int limit)
+        {
+            int count = 0;
+            foreach (int value in values.Where(x => x < limit))
+            {
+                count++;
+            }
+
+            return count;
+        }
+
+        public int CountInLoop(IEnumerable<int> values, int limit)
+        {
+            int count = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                count += values.Count(x => x < limit);
+            }
+
+            return count;
+        }
+
+        public int CountInLoopGeneric<T>(IEnumerable<T> values, T item)
+        {
+            int count = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                count += values.Count(x => x.Equals(item));
+            }
+
+            return count;
+        }
+
+        // Same ldfld, dup, brtrue.s shape on an ordinary field: a real branch.
+        public object InstanceFieldCoalesce() => _value ?? new object();
+    }
 }
