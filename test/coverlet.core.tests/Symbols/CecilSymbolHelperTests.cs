@@ -697,6 +697,43 @@ namespace Coverlet.Core.Tests.Symbols
     }
 
     [Theory]
+    [InlineData(nameof(DelegateCacheInDisplayClass.CountInForEach))]
+    [InlineData(nameof(DelegateCacheInDisplayClass.CountInLoop))]
+    [InlineData(nameof(DelegateCacheInDisplayClass.CountInLoopGeneric))]
+    public void GetBranchPoints_Issue2070_InstanceDelegateCache_Ignored(string methodName)
+    {
+      // arrange
+      TypeDefinition type = _module.Types.Single(x => x.FullName == typeof(DelegateCacheInDisplayClass).FullName);
+      MethodDefinition method = type.Methods.Single(x => x.Name == methodName);
+      Instruction cacheCheck = method.Body.Instructions.Single(x =>
+        x.OpCode.FlowControl == FlowControl.Cond_Branch &&
+        x.Previous.Previous?.Operand is FieldReference field && field.Name.StartsWith("<>9_"));
+
+      // act
+      System.Collections.Generic.IReadOnlyList<BranchPoint> points = _cecilSymbolHelper.GetBranchPoints(method);
+
+      // assert
+      Assert.Equal(OpCodes.Ldfld, cacheCheck.Previous.Previous.OpCode);
+      Assert.DoesNotContain(points, x => x.Offset == cacheCheck.Offset);
+      // only the loop condition is left
+      Assert.Equal(2, points.Count);
+    }
+
+    [Fact]
+    public void GetBranchPoints_Issue2070_InstanceFieldCoalesce_Reported()
+    {
+      // arrange
+      TypeDefinition type = _module.Types.Single(x => x.FullName == typeof(DelegateCacheInDisplayClass).FullName);
+      MethodDefinition method = type.Methods.Single(x => x.Name == nameof(DelegateCacheInDisplayClass.InstanceFieldCoalesce));
+
+      // act
+      System.Collections.Generic.IReadOnlyList<BranchPoint> points = _cecilSymbolHelper.GetBranchPoints(method);
+
+      // assert
+      Assert.Equal(2, points.Count);
+    }
+
+    [Theory]
     [InlineData(nameof(DebugAssertInterpolation.Assert))]
     [InlineData(nameof(DebugAssertInterpolation.AssertTwice))]
     [InlineData(nameof(DebugAssertInterpolation.AssertWithFormattedMessage))]
