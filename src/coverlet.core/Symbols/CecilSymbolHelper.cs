@@ -1647,6 +1647,11 @@ namespace Coverlet.Core.Symbols
             continue;
           }
 
+          if (SkipBranchGeneratedByStringSwitchDispatch(methodDefinition, instructions, instruction))
+          {
+            continue;
+          }
+
           if (SkipBranchGeneratedByRelationalPattern(instruction))
           {
             continue;
@@ -1672,12 +1677,12 @@ namespace Coverlet.Core.Symbols
 
           if (instruction.Next == null)
           {
-            return list;
+            return FilterStringSwitchDispatchDefaultExits(methodDefinition, instructions, list);
           }
 
           if (!BuildPointsForConditionalBranch(list, instruction, branchingInstructionLine, document, branchOffset, pathCounter, instructions, ref ordinal, methodDefinition, reachableInstructions.Contains(instruction)))
           {
-            return list;
+            return FilterStringSwitchDispatchDefaultExits(methodDefinition, instructions, list);
           }
         }
         catch (Exception)
@@ -1685,7 +1690,7 @@ namespace Coverlet.Core.Symbols
           continue;
         }
       }
-      return list;
+      return FilterStringSwitchDispatchDefaultExits(methodDefinition, instructions, list);
     }
 
     private static bool BuildPointsForConditionalBranch(List<BranchPoint> list, Instruction instruction,
@@ -2321,6 +2326,162 @@ namespace Coverlet.Core.Symbols
         instructions.Exists(other => other != instruction &&
           other.OpCode.FlowControl == FlowControl.Cond_Branch &&
           other.Operand == target);
+    }
+
+    // https://github.com/coverlet-coverage/coverlet/issues/2130
+    // From seven string arms the compiler lowers a switch to a hash dispatch (Debug) or a
+    // length and first-character dispatch (Release). Each leaf then confirms the candidate
+    // with `string ==` and jumps to the default arm when the text does not match:
+    //
+    //   call    String::op_Equality
+    //   brtrue  <arm>
+    //   br      <default>
+    //
+    // The "not equal" edge is reachable only by a value that survives the cheap dispatch
+    // but is not the arm text. That edge is not a source-level decision, and a test of
+    // every written arm and the default cannot take it. A switch with fewer arms stays a
+    // comparison chain: only the last comparison has this shape, and that comparison is
+    // the real decision between the last arm and the default arm.
+    private static bool SkipBranchGeneratedByStringSwitchDispatch(MethodDefinition methodDefinition, List<Instruction> instructions, Instruction instruction)
+    {
+      if (!TryGetStringSwitchConfirmationDefault(instructions, instruction, out Instruction defaultTarget))
+        return false;
+
+      if (!MethodHasStringSwitchDispatch(methodDefinition))
+        return false;
+
+      // A single confirmation is the last comparison of a small switch, or the only arm.
+      // Keep it. Dispatch lowering emits one confirmation per leaf, all sharing the default.
+      int confirmationsToSameDefault = 0;
+      foreach (Instruction other in instructions)
+      {
+        if (TryGetStringSwitchConfirmationDefault(instructions, other, out Instruction otherDefault) &&
+            otherDefault == defaultTarget)
+        {
+          confirmationsToSameDefault++;
+          if (confirmationsToSameDefault >= 2)
+            return true;
+        }
+      }
+
+      return false;
+    }
+
+    private static bool TryGetStringSwitchConfirmationDefault(List<Instruction> instructions, Instruction instruction, out Instruction defaultTarget)
+    {
+      defaultTarget = null;
+
+      Code code = instruction.OpCode.Code;
+      if (code != Code.Brtrue && code != Code.Brtrue_S)
+        return false;
+
+      int branchIndex = instructions.BinarySearch(instruction, new InstructionByOffsetComparer());
+      if (branchIndex < 1)
+        return false;
+
+      Instruction prevInstruction = instructions[branchIndex - 1];
+      if (prevInstruction.OpCode != OpCodes.Call && prevInstruction.OpCode != OpCodes.Callvirt)
+        return false;
+
+      if (prevInstruction.Operand is not MethodReference methodRef)
+        return false;
+
+      if (methodRef.DeclaringType.FullName != "System.String")
+        return false;
+
+      if (methodRef.Name is not ("op_Equality" or "Equals"))
+        return false;
+
+      Instruction next = instruction.Next;
+      while (next is not null && next.OpCode == OpCodes.Nop)
+      {
+        next = next.Next;
+      }
+
+      if (next is null || (next.OpCode.Code != Code.Br && next.OpCode.Code != Code.Br_S) || next.Operand is not Instruction branchTarget)
+        return false;
+
+      defaultTarget = ResolveUnconditionalBranchTarget(branchTarget);
+      return defaultTarget is not null;
+    }
+
+    private static Instruction ResolveUnconditionalBranchTarget(Instruction instruction)
+    {
+      Instruction current = instruction;
+      while (current is not null && (current.OpCode.Code == Code.Br || current.OpCode.Code == Code.Br_S) && current.Operand is Instruction next)
+      {
+        current = next;
+      }
+
+      return current;
+    }
+
+    private static bool MethodHasStringSwitchDispatch(MethodDefinition methodDefinition)
+    {
+      foreach (Instruction instruction in methodDefinition.Body.Instructions)
+      {
+        if (instruction.OpCode.Code == Code.Switch)
+          return true;
+
+        if ((instruction.OpCode == OpCodes.Call || instruction.OpCode == OpCodes.Callvirt) &&
+            instruction.Operand is MethodReference { Name: "ComputeStringHash" })
+        {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    // Debug hash dispatch is a binary search. Each bucket ends with `beq <hash>` whose
+    // mismatch path jumps to the shared default arm. Release lowering can likewise send
+    // more than one switch default to that same arm. One source-level default test takes
+    // only one of those compiler exits, so the others stay at 0 hits after #2117 even
+    // though the default arm was executed. Keep the match paths: they still show whether
+    // each arm was reached.
+    private static List<BranchPoint> FilterStringSwitchDispatchDefaultExits(MethodDefinition methodDefinition, List<Instruction> instructions, List<BranchPoint> points)
+    {
+      if (!MethodHasStringSwitchDispatch(methodDefinition) || !TryGetStringSwitchDispatchDefault(instructions, out Instruction defaultTarget))
+        return points;
+
+      int defaultOffset = defaultTarget.Offset;
+      points.RemoveAll(point => point.Path == 0 &&
+        point.EndOffset == defaultOffset &&
+        IsStringSwitchDispatchDefaultExit(instructions, point.Offset));
+      return points;
+    }
+
+    private static bool TryGetStringSwitchDispatchDefault(List<Instruction> instructions, out Instruction defaultTarget)
+    {
+      defaultTarget = null;
+      foreach (Instruction instruction in instructions)
+      {
+        if (!TryGetStringSwitchConfirmationDefault(instructions, instruction, out Instruction confirmationDefault))
+          continue;
+
+        if (defaultTarget is null)
+        {
+          defaultTarget = confirmationDefault;
+        }
+        else if (defaultTarget != confirmationDefault)
+        {
+          return false;
+        }
+      }
+
+      return defaultTarget is not null;
+    }
+
+    private static bool IsStringSwitchDispatchDefaultExit(List<Instruction> instructions, int branchOffset)
+    {
+      Instruction instruction = instructions.Find(candidate => candidate.Offset == branchOffset);
+      if (instruction is null)
+        return false;
+
+      Code code = instruction.OpCode.Code;
+      return code == Code.Switch ||
+        code == Code.Beq || code == Code.Beq_S ||
+        code == Code.Bne_Un || code == Code.Bne_Un_S;
     }
 
     // https://github.com/coverlet-coverage/coverlet/issues/2087

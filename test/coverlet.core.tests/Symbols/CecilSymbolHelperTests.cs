@@ -620,6 +620,7 @@ namespace Coverlet.Core.Tests.Symbols
     [InlineData(nameof(StringEqualitySwitch.SwitchExpression))]
     [InlineData(nameof(StringEqualitySwitch.SwitchStatement))]
     [InlineData(nameof(StringEqualitySwitch.SwitchExpressionWithTwoConstants))]
+    [InlineData(nameof(StringEqualitySwitch.SwitchExpressionWithSixConstants))]
     public void GetBranchPoints_StringSwitchLastComparison_Reported(string methodName)
     {
       // arrange
@@ -660,6 +661,30 @@ namespace Coverlet.Core.Tests.Symbols
       {
         Assert.Equal(2, points.Count(x => x.Offset == lastComparison.Offset));
       }
+    }
+
+    [Theory]
+    [InlineData(nameof(StringEqualitySwitch.SwitchExpressionWithSevenConstants))]
+    [InlineData(nameof(StringEqualitySwitch.SwitchStatementWithSevenConstants))]
+    public void GetBranchPoints_Issue2130_StringSwitchDispatchConfirmation_Ignored(string methodName)
+    {
+      // arrange
+      TypeDefinition type = _module.Types.Single(x => x.FullName == typeof(StringEqualitySwitch).FullName);
+      MethodDefinition method = type.Methods.Single(x => x.Name == methodName);
+      Instruction[] confirmations = method.Body.Instructions.Where(IsStringSwitchDispatchConfirmation).ToArray();
+
+      // act
+      System.Collections.Generic.IReadOnlyList<BranchPoint> points = _cecilSymbolHelper.GetBranchPoints(method);
+
+      // assert
+      Assert.True(confirmations.Length >= 2, "Seven-arm string switch lowering should emit confirmation comparisons after dispatch");
+      Assert.Contains(method.Body.Instructions, x => x.OpCode.Code == Code.Switch ||
+        x.Operand is MethodReference { Name: "ComputeStringHash" });
+      Assert.All(confirmations, confirmation => Assert.DoesNotContain(points, x => x.Offset == confirmation.Offset));
+      Assert.Contains(points, x => method.Body.Instructions.Any(instruction =>
+        instruction.Offset == x.Offset && instruction.OpCode.FlowControl == FlowControl.Cond_Branch));
+      Assert.Contains(points, x => x.Path != 0 && method.Body.Instructions.Any(instruction =>
+        instruction.Offset == x.Offset && instruction.OpCode.FlowControl == FlowControl.Cond_Branch));
     }
 
     [Theory]
@@ -1104,6 +1129,23 @@ namespace Coverlet.Core.Tests.Symbols
       Instruction reloadedSwitch = reloadedMethod.Body.Instructions.Single(x => x.OpCode == OpCodes.Switch);
 
       return (reloadedMethod.Body.Instructions.ToList(), reloadedSwitch);
+    }
+
+    private static bool IsStringSwitchDispatchConfirmation(Instruction instruction)
+    {
+      if (instruction.OpCode.Code is not (Code.Brtrue or Code.Brtrue_S))
+        return false;
+
+      if (instruction.Previous?.Operand is not MethodReference { Name: "op_Equality" or "Equals", DeclaringType.FullName: "System.String" })
+        return false;
+
+      Instruction next = instruction.Next;
+      while (next is not null && next.OpCode == OpCodes.Nop)
+      {
+        next = next.Next;
+      }
+
+      return next is not null && next.OpCode.Code is Code.Br or Code.Br_S;
     }
 
     #endregion

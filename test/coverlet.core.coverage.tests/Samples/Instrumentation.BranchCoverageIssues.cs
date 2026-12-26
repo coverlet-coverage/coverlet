@@ -430,4 +430,19 @@ namespace Coverlet.Core.CoverageSamples.Tests
       return n;
     }
   }
+
+  public sealed class Issue2130
+  {
+    public int Parse(string text) => text switch
+    {
+      "OFF" => 0,
+      "FATAL" => 1,
+      "ERROR" => 2,
+      "WARN" => 3,
+      "INFO" => 4,
+      "DEBUG" => 5,
+      "TRACE" => 6,
+      _ => -1
+    };
+  }
 }

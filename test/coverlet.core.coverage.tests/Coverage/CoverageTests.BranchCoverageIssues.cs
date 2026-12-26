@@ -497,6 +497,82 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
+    [Fact]
+    public void Issue2130_SevenArmStringSwitch_AllArmsAndDefault_ReachFullBranchCoverage()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            Assert.Equal(0, (int)instance.Parse("OFF"));
+            Assert.Equal(1, (int)instance.Parse("FATAL"));
+            Assert.Equal(2, (int)instance.Parse("ERROR"));
+            Assert.Equal(3, (int)instance.Parse("WARN"));
+            Assert.Equal(4, (int)instance.Parse("INFO"));
+            Assert.Equal(5, (int)instance.Parse("DEBUG"));
+            Assert.Equal(6, (int)instance.Parse("TRACE"));
+            Assert.Equal(-1, (int)instance.Parse("Invalid"));
+            Assert.Equal(-1, (int)instance.Parse(null));
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        CoverageResult result = TestInstrumentationHelper.GetCoverageResult(path);
+        var method = result.Document("Instrumentation.BranchCoverageIssues.cs")
+          .Method("System.Int32 Coverlet.Core.CoverageSamples.Tests.Issue2130::Parse(System.String)");
+        Method reported = result.Modules.Values
+          .SelectMany(module => module.Values)
+          .SelectMany(document => document.Values)
+          .SelectMany(methods => methods)
+          .Single(entry => entry.Key == "System.Int32 Coverlet.Core.CoverageSamples.Tests.Issue2130::Parse(System.String)")
+          .Value;
+
+        Assert.NotEmpty(method.Branches);
+        Assert.All(method.Branches.Values, branch => Assert.True(branch.Hits > 0));
+        Assert.Equal(100, CoverageSummary.CalculateBranchCoverage(reported.Branches).Percent);
+        Assert.True(method.Lines[445].Hits > 0);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2130_SevenArmStringSwitch_MissingArm_LeavesBranchUncovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            Assert.Equal(0, (int)instance.Parse("OFF"));
+            Assert.Equal(-1, (int)instance.Parse("Invalid"));
+            Assert.Equal(-1, (int)instance.Parse(null));
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        var method = TestInstrumentationHelper.GetCoverageResult(path)
+          .Document("Instrumentation.BranchCoverageIssues.cs")
+          .Method("System.Int32 Coverlet.Core.CoverageSamples.Tests.Issue2130::Parse(System.String)");
+
+        Assert.NotEmpty(method.Branches);
+        Assert.Contains(method.Branches.Values, branch => branch.Hits == 0);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
     private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName, int expectedBranches = 0)
     {
       Method method = result.Modules.Values
