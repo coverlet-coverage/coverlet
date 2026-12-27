@@ -1,0 +1,101 @@
+# Prepare signed release packages for review; publication to nuget.org is separate.
+trigger: none
+pr: none
+
+parameters:
+- name: signingServiceConnection
+  type: string
+  default: 'coverlet-artifact-signing'
+
+pool:
+  vmImage: 'windows-latest'
+
+variables:
+ - name: BuildConfiguration
+   value: 'Release'
+ - name: PackageDir
+   value: '$(Build.SourcesDirectory)\artifacts\package\release'
+ - name: SbomDir
+   value: '$(Build.ArtifactStagingDirectory)\sbom'
+ - name: PackageStagingDir
+   value: '$(Agent.TempDirectory)\coverlet-release-$(Build.BuildId)'
+
+steps:
+- checkout: self
+  fetchDepth: 0
+  displayName: Checkout source code
+
+- task: UseDotNet@2
+  inputs:
+    useGlobalJson: true
+  displayName: Use .NET SDK from global.json
+
+- pwsh: |
+    New-Item -ItemType Directory -Path '$(PackageDir)', '$(SbomDir)' -Force -ErrorAction Stop | Out-Null
+  displayName: Create artifact directories
+
+- task: NuGetAuthenticate@1
+  displayName: Authenticate with NuGet feeds
+
+- script: dotnet tool restore
+  displayName: Restore tools
+  continueOnError: false
+
+- script: dotnet restore
+  displayName: Restore packages
+  continueOnError: false
+
+- script: dotnet build -c $(BuildConfiguration) --no-restore /p:PublicRelease=true
+  displayName: Build release
+
+# Pack once to resolve the exact package layouts. Generate the SBOM only after
+# signing the binaries in those layouts, then repack and sign the packages.
+- script: dotnet pack -c $(BuildConfiguration) --no-build --no-restore /p:PublicRelease=true /p:GenerateSBOM=false
+  displayName: Create unsigned staging packages
+
+- task: AzureCLI@2
+  displayName: Sign and validate release packages
+  inputs:
+    azureSubscription: '${{ parameters.signingServiceConnection }}'
+    scriptType: pscore
+    scriptLocation: inlineScript
+    inlineScript: |
+      & '$(Build.SourcesDirectory)\eng\prepare-release-packages.ps1' -PackageDir '$(PackageDir)' -StagingDir '$(PackageStagingDir)' -SbomDir '$(SbomDir)' -SourceDir '$(Build.SourcesDirectory)' -Endpoint $env:ARTIFACT_SIGNING_ENDPOINT -Account $env:ARTIFACT_SIGNING_ACCOUNT -CertificateProfile $env:ARTIFACT_SIGNING_CERTIFICATE_PROFILE
+  env:
+    ARTIFACT_SIGNING_ENDPOINT: $(ArtifactSigningEndpoint)
+    ARTIFACT_SIGNING_ACCOUNT: $(ArtifactSigningAccount)
+    ARTIFACT_SIGNING_CERTIFICATE_PROFILE: $(ArtifactSigningCertificateProfile)
+
+- publish: '$(PackageDir)'
+  artifact: release-packages
+  displayName: Publish validated release packages
+
+- publish: '$(SbomDir)'
+  artifact: release-sboms
+  displayName: Publish SBOMs and validation results
+
+- pwsh: |
+    $symbols = @(Get-ChildItem -LiteralPath '$(PackageDir)' -File -Filter '*.snupkg')
+    Write-Host "Found $($symbols.Count) symbol packages."
+    $symbols | ForEach-Object { Write-Host $_.Name }
+    Write-Host "##vso[task.setvariable variable=HasSymbolPackages]$($symbols.Count -gt 0)"
+  displayName: Inspect symbol package inventory
+
+- task: NuGetCommand@2
+  inputs:
+    command: push
+    packagesToPush: $(PackageDir)\*.nupkg
+    nuGetFeedType: internal
+    publishVstsFeed: coverlet/coverlet-nightly
+  displayName: Publish NuGet packages
+  continueOnError: false
+
+- task: NuGetCommand@2
+  condition: and(succeeded(), eq(variables['HasSymbolPackages'], 'True'))
+  inputs:
+    command: push
+    packagesToPush: $(PackageDir)\*.snupkg
+    nuGetFeedType: internal
+    publishVstsFeed: coverlet/coverlet-nightly
+  displayName: Publish NuGet symbol packages
+  continueOnError: false

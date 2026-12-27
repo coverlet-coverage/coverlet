@@ -11,6 +11,7 @@
         "determisticbuild",
         "dotnet",
         "hitfile",
+        "KEYVAULT",
         "LINQ",
         "linux",
         "msbuild",
