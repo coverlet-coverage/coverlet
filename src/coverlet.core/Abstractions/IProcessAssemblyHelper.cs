@@ -21,7 +21,7 @@ namespace Coverlet.Core.Abstractions
     IReadOnlyList<string> GetLoadedAssemblyNames(string testAssemblyName);
 
     /// <summary>
-    /// Returns the simple assembly names of all non-project NuGet package entries
+    /// Returns the simple names of managed runtime assembly assets from non-project packages
     /// declared in the <c>*.deps.json</c> files located next to the test module.
     /// These entries represent test-host infrastructure that is not yet loaded into
     /// the controller process when <see cref="GetLoadedAssemblyNames"/> is called.

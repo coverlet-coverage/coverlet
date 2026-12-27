@@ -70,28 +70,10 @@ namespace Coverlet.Core.Tests.Helpers
     }
 
     [Theory]
-    // Single segment — exact
-    [InlineData("xunit", "[xunit]*")]
-    // Two segments — exact
-    [InlineData("ReportGenerator.Mtp", "[ReportGenerator.Mtp]*")]
-    // Two segments — exact
-    [InlineData("coverlet.core", "[coverlet.core]*")]
-    // Three segments — wildcard from third onwards
-    [InlineData("xunit.v3.mtp-v2", "[xunit.v3.*]*")]
-    [InlineData("xunit.runner.utility", "[xunit.runner.*]*")]
-    [InlineData("Microsoft.Testing.Platform", "[Microsoft.Testing.*]*")]
-    // Four segments — still uses first-two-segment prefix
-    [InlineData("Microsoft.Extensions.Configuration.Binder", "[Microsoft.Extensions.*]*")]
-    public void WhenToExcludeFilterThenReturnsCorrectPattern(string assemblyName, string expectedFilter)
-    {
-      string result = ProcessAssemblyHelper.ToExcludeFilter(assemblyName);
-
-      Assert.Equal(expectedFilter, result);
-    }
-
-    [Theory]
     [InlineData("xunit", "[xunit]*")]
     [InlineData("coverlet.core", "[coverlet.core]*")]
+    [InlineData("Serilog.Sinks.Console", "[Serilog.Sinks.Console]*")]
+    [InlineData("Microsoft.Extensions.Configuration.Binder", "[Microsoft.Extensions.Configuration.Binder]*")]
     [InlineData("Microsoft.Testing.Extensions.MSBuild", "[Microsoft.Testing.Extensions.MSBuild]*")]
     [InlineData("MSS.Tools.xUnit", "[MSS.Tools.xUnit]*")]
     [InlineData("MSS.Tools.xUnit-Runner", "[MSS.Tools.xUnit-Runner]*")]
@@ -133,7 +115,24 @@ namespace Coverlet.Core.Tests.Helpers
     }
 
     [Fact]
-    public void WhenGetDepsJsonAssemblyNamesThenReturnsRuntimePackageNamesAndSkipsProjectLibraries()
+    public void WhenGetPackageAssemblyNamesThenUsesManagedAssetsAndSkipsProjectsAndTestAssembly()
+    {
+      RuntimeLibrary[] libraries =
+      [
+        new("package", "Package.With.Different.Name", "1.0.0", "", [
+          new RuntimeAssetGroup("", ["lib/net8.0/Serilog.Sinks.Console.dll", "lib/net8.0/Other.exe", "lib/net8.0/_._"]),
+          new RuntimeAssetGroup("win", ["runtimes/win/lib/net8.0/Platform.dll", "runtimes/win/lib/net8.0/MYTESTS.DLL"])
+        ], [new RuntimeAssetGroup("win", ["runtimes/win/native/Native.dll"])], [], [], false),
+        new("project", "MyProject", "1.0.0", "", [new RuntimeAssetGroup("", ["MyProject.dll"])], [], [], [], false)
+      ];
+
+      IEnumerable<string> result = ProcessAssemblyHelper.GetPackageAssemblyNames(libraries, "MyTests");
+
+      Assert.Equal(["Serilog.Sinks.Console", "Other", "Platform"], result);
+    }
+
+    [Fact]
+    public void WhenGetDepsJsonAssemblyNamesThenReturnsRuntimeAssemblyNamesAndSkipsProjectLibraries()
     {
       string testModuleDirectory = AppContext.BaseDirectory;
       string testAssemblyName = Path.GetFileNameWithoutExtension(typeof(ProcessAssemblyHelperTests).Assembly.Location);

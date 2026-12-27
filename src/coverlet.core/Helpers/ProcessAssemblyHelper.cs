@@ -47,18 +47,7 @@ namespace Coverlet.Core.Helpers
           using FileStream stream = File.OpenRead(depsFile);
           DependencyContext context = reader.Read(stream);
 
-          foreach (RuntimeLibrary lib in context.RuntimeLibraries)
-          {
-            // Skip the test project itself; we only want infrastructure packages.
-            if (lib.Type.Equals("project", StringComparison.OrdinalIgnoreCase))
-              continue;
-
-            if (!string.IsNullOrWhiteSpace(lib.Name) &&
-                !lib.Name.Equals(testAssemblyName, StringComparison.OrdinalIgnoreCase))
-            {
-              names.Add(lib.Name);
-            }
-          }
+          names.UnionWith(GetPackageAssemblyNames(context.RuntimeLibraries, testAssemblyName));
         }
         catch (Exception)
         {
@@ -69,31 +58,17 @@ namespace Coverlet.Core.Helpers
       return [.. names];
     }
 
-    /// <summary>
-    /// Converts a simple assembly name to a coverlet exclude-filter pattern.
-    /// For names with three or more dot-separated segments the third segment onwards is
-    /// replaced by a wildcard so the filter is resilient to assembly names that differ
-    /// from the NuGet package name (e.g. dashes vs. dots in the suffix).
-    /// <list type="bullet">
-    ///   <item><c>xunit.v3.mtp-v2</c>  → <c>[xunit.v3.*]*</c></item>
-    ///   <item><c>Microsoft.Extensions.Configuration.Binder</c> → <c>[Microsoft.Extensions.*]*</c></item>
-    ///   <item><c>coverlet.core</c>     → <c>[coverlet.core]*</c></item>
-    ///   <item><c>xunit</c>             → <c>[xunit]*</c></item>
-    /// </list>
-    /// </summary>
-    internal static string ToExcludeFilter(string assemblyName)
+    internal static IEnumerable<string> GetPackageAssemblyNames(IEnumerable<RuntimeLibrary> libraries, string testAssemblyName)
     {
-      int first = assemblyName.IndexOf('.');
-      if (first < 0)
-        return $"[{assemblyName}]*";
-
-      int second = assemblyName.IndexOf('.', first + 1);
-      if (second < 0)
-        return $"[{assemblyName}]*"; // exactly two segments — keep exact
-
-      // Three or more segments: use first two as prefix and wildcard the rest.
-      string prefix = assemblyName.Substring(0, second);
-      return $"[{prefix}.*]*";
+      return libraries
+        .Where(lib => !lib.Type.Equals("project", StringComparison.OrdinalIgnoreCase))
+        .SelectMany(lib => lib.RuntimeAssemblyGroups)
+        .SelectMany(group => group.AssetPaths)
+        .Where(path => path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
+                       path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        .Select(Path.GetFileNameWithoutExtension)
+        .Where(name => !string.IsNullOrWhiteSpace(name) &&
+                       !name.Equals(testAssemblyName, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
