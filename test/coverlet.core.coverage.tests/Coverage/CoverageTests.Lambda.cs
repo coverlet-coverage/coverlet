@@ -204,5 +204,39 @@ namespace Coverlet.CoreCoverage.Tests
         File.Delete(path);
       }
     }
+
+    [Fact]
+    public void Issue_2070()
+    {
+      // Regression test: the delegate-cache check of a capturing lambda (ldfld on the <>9__ field
+      // of its display class) must not be reported, while the short-circuit paths of the predicate are.
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          CoveragePrepareResult coveragePrepareResult = await TestInstrumentationHelper.Run<Issue_2070>(instance =>
+            {
+              instance.Test();
+              return Task.CompletedTask;
+            },
+            persistPrepareResultToFile: pathSerialize[0]);
+
+          return 0;
+        }, [path]);
+
+        TestInstrumentationHelper.GetCoverageResult(path)
+          .Document("Instrumentation.Lambda.cs")
+          // The `for` on line 182 and the `&&` on line 185.
+          // No branch for the delegate-cache check on line 184.
+          .ExpectedTotalNumberOfBranches(2)
+          // Predicate: the first condition holds for two elements and fails for one.
+          .AssertBranchesCovered((182, 0, 1), (182, 1, 1), (185, 0, 2), (185, 1, 1));
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
   }
 }
