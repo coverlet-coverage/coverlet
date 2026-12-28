@@ -444,5 +444,165 @@ namespace Coverlet.Core.CoverageSamples.Tests
       "TRACE" => 6,
       _ => -1
     };
+
+    // No constant has two or five characters, so the length table has gaps that select the default
+    public int LengthsWithGaps(string text) => text switch
+    {
+      "a" => 0,
+      "bcd" => 1,
+      "efg" => 2,
+      "hijk" => 3,
+      "lmnopq" => 4,
+      "rstuvw" => 5,
+      "xyzabcd" => 6,
+      _ => -1
+    };
+
+    public int TwoSwitches(string first, string second)
+    {
+      int result = 0;
+      switch (first)
+      {
+        case "OFF":
+          result += 1;
+          break;
+        case "FATAL":
+          result += 2;
+          break;
+        case "ERROR":
+          result += 3;
+          break;
+        case "WARN":
+          result += 4;
+          break;
+        case "INFO":
+          result += 5;
+          break;
+        case "DEBUG":
+          result += 6;
+          break;
+        case "TRACE":
+          result += 7;
+          break;
+        default:
+          result += 100;
+          break;
+      }
+
+      switch (second)
+      {
+        case "RED":
+          result += 10;
+          break;
+        case "GREEN":
+          result += 20;
+          break;
+        case "BLUE":
+          result += 30;
+          break;
+        case "BLACK":
+          result += 40;
+          break;
+        case "WHITE":
+          result += 50;
+          break;
+        case "PINK":
+          result += 60;
+          break;
+        case "BROWN":
+          result += 70;
+          break;
+        default:
+          result += 200;
+          break;
+      }
+
+      return result;
+    }
+
+    // The table of the integer switch is unrelated to the two short string switches
+    public int IntegerAndShortStringSwitches(int number, bool first, string text)
+    {
+      int result = 0;
+      switch (number)
+      {
+        case 0:
+          result = 10;
+          break;
+        case 1:
+          result = 20;
+          break;
+        case 2:
+          result = 30;
+          break;
+        case 3:
+          result = 40;
+          break;
+      }
+
+      if (first)
+      {
+        switch (text)
+        {
+          case "a":
+            result += 1;
+            break;
+          case "b":
+            result += 2;
+            break;
+        }
+      }
+      else
+      {
+        switch (text)
+        {
+          case "c":
+            result += 3;
+            break;
+          case "d":
+            result += 4;
+            break;
+        }
+      }
+
+      return result;
+    }
+
+    public int LabelsNullAndEmpty(string text) => text switch
+    {
+      "OFF" or "NONE" => 0,
+      "FATAL" => 1,
+      "ERROR" => 2,
+      "WARN" => 3,
+      "INFO" => 4,
+      "DEBUG" => 5,
+      "TRACE" => 6,
+      null => 7,
+      "" => 8,
+      _ => -1
+    };
+
+    public int DefaultWithOwnComparison(string text)
+    {
+      switch (text)
+      {
+        case "OFF":
+          return 0;
+        case "FATAL":
+          return 1;
+        case "ERROR":
+          return 2;
+        case "WARN":
+          return 3;
+        case "INFO":
+          return 4;
+        case "DEBUG":
+          return 5;
+        case "TRACE":
+          return 6;
+        default:
+          return text == "OTHER" ? 7 : -1;
+      }
+    }
   }
 }

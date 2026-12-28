@@ -55,8 +55,7 @@ namespace Coverlet.Core.Samples.Tests
       _ => -1
     };
 
-    // Seven constants are lowered to hash, length or character dispatch, then a
-    // confirmation comparison whose failure is not a source-level branch.
+    // Seven constants are looked up by hash, or by length and character, before they are compared.
     public static int SwitchExpressionWithSevenConstants(string text) => text switch
     {
       "OFF" => 0,

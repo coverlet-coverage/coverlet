@@ -666,25 +666,31 @@ namespace Coverlet.Core.Tests.Symbols
     [Theory]
     [InlineData(nameof(StringEqualitySwitch.SwitchExpressionWithSevenConstants))]
     [InlineData(nameof(StringEqualitySwitch.SwitchStatementWithSevenConstants))]
-    public void GetBranchPoints_Issue2130_StringSwitchDispatchConfirmation_Ignored(string methodName)
+    public void GetBranchPoints_Issue2130_StringSwitch_OneBranchPerArmAndDefault(string methodName)
     {
       // arrange
       TypeDefinition type = _module.Types.Single(x => x.FullName == typeof(StringEqualitySwitch).FullName);
       MethodDefinition method = type.Methods.Single(x => x.Name == methodName);
-      Instruction[] confirmations = method.Body.Instructions.Where(IsStringSwitchDispatchConfirmation).ToArray();
+      Instruction[] confirmations = method.Body.Instructions.Where(x =>
+        x.OpCode.Code is Code.Brtrue or Code.Brtrue_S &&
+        x.Previous.Operand is MethodReference { Name: "op_Equality" }).ToArray();
 
       // act
-      System.Collections.Generic.IReadOnlyList<BranchPoint> points = _cecilSymbolHelper.GetBranchPoints(method);
+      // Debug builds put a switch expression between two always-true jumps (ldc.i4.1; brtrue) without a source line
+      BranchPoint[] points = _cecilSymbolHelper.GetBranchPoints(method)
+        .Where(x => method.Body.Instructions.Single(i => i.Offset == x.Offset).Previous.OpCode.Code != Code.Ldc_I4_1).ToArray();
 
       // assert
-      Assert.True(confirmations.Length >= 2, "Seven-arm string switch lowering should emit confirmation comparisons after dispatch");
-      Assert.Contains(method.Body.Instructions, x => x.OpCode.Code == Code.Switch ||
-        x.Operand is MethodReference { Name: "ComputeStringHash" });
-      Assert.All(confirmations, confirmation => Assert.DoesNotContain(points, x => x.Offset == confirmation.Offset));
-      Assert.Contains(points, x => method.Body.Instructions.Any(instruction =>
-        instruction.Offset == x.Offset && instruction.OpCode.FlowControl == FlowControl.Cond_Branch));
-      Assert.Contains(points, x => x.Path != 0 && method.Body.Instructions.Any(instruction =>
-        instruction.Offset == x.Offset && instruction.OpCode.FlowControl == FlowControl.Cond_Branch));
+      Assert.Equal(7, confirmations.Length);
+      Assert.Equal(8, points.Select(x => x.Ordinal).Distinct().Count());
+      Assert.All(confirmations, confirmation =>
+      {
+        BranchPoint match = Assert.Single(points, x => x.Offset == confirmation.Offset && x.Path == 1);
+        Assert.Single(points, x => x.Ordinal == match.Ordinal);
+      });
+
+      // every other jump selects the default
+      Assert.Single(points.Where(x => points.Count(y => y.Ordinal == x.Ordinal) > 1).Select(x => x.EndOffset).Distinct());
     }
 
     [Theory]
@@ -1129,23 +1135,6 @@ namespace Coverlet.Core.Tests.Symbols
       Instruction reloadedSwitch = reloadedMethod.Body.Instructions.Single(x => x.OpCode == OpCodes.Switch);
 
       return (reloadedMethod.Body.Instructions.ToList(), reloadedSwitch);
-    }
-
-    private static bool IsStringSwitchDispatchConfirmation(Instruction instruction)
-    {
-      if (instruction.OpCode.Code is not (Code.Brtrue or Code.Brtrue_S))
-        return false;
-
-      if (instruction.Previous?.Operand is not MethodReference { Name: "op_Equality" or "Equals", DeclaringType.FullName: "System.String" })
-        return false;
-
-      Instruction next = instruction.Next;
-      while (next is not null && next.OpCode == OpCodes.Nop)
-      {
-        next = next.Next;
-      }
-
-      return next is not null && next.OpCode.Code is Code.Br or Code.Br_S;
     }
 
     #endregion
