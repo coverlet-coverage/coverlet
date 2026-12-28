@@ -12,7 +12,7 @@
     <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'net9.0'">17.12.50</MicrosoftBuildVersion>
     <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'net10.0'">18.9.6</MicrosoftBuildVersion>
     <MicrosoftBuildVersion Condition="'$(TargetFramework)' == 'net11.0'">18.13.1</MicrosoftBuildVersion>
-    <MicrosoftCodeAnalysisVersion Condition="'$(LEGACY)' == ''">5.12.0</MicrosoftCodeAnalysisVersion>
+    <MicrosoftCodeAnalysisVersion Condition="'$(LEGACY)' == ''">5.13.0</MicrosoftCodeAnalysisVersion>
     <MicrosoftCodeAnalysisVersion Condition="'$(LEGACY)' != ''">5.3.0</MicrosoftCodeAnalysisVersion>
     <NugetPackageVersion Condition="'$(LEGACY)' == ''">8.0.1</NugetPackageVersion>
     <NugetPackageVersion Condition="'$(LEGACY)' != ''">7.9.1</NugetPackageVersion>

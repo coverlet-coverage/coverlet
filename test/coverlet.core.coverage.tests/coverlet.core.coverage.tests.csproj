@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <Import Project="$(RepoRoot)src\legacy\coverlet.msbuild.tasks\buildMultiTargeting\coverlet.msbuild.props" Condition="'$(LEGACY)' != '' " />
 
   <PropertyGroup>
@@ -21,7 +21,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="LinqKit.Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="LinqKit.Microsoft.EntityFrameworkCore" VersionOverride="11.0.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="LinqKit.Microsoft.EntityFrameworkCore" VersionOverride="10.1.2" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="LinqKit.Microsoft.EntityFrameworkCore" VersionOverride="9.1.2" Condition="'$(TargetFramework)' == 'net9.0'" />
+    <PackageReference Include="LinqKit.Microsoft.EntityFrameworkCore" VersionOverride="8.2.2" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
