@@ -170,4 +170,28 @@ namespace Coverlet.Core.CoverageSamples.Tests
       SecretFilter("other");
     }
   }
+
+  // Regression test sample for https://github.com/coverlet-coverage/coverlet/issues/2070
+  // A capturing predicate created inside a loop is cached in an instance field of its display class.
+  // The check of that field (ldfld, dup, brtrue.s) must not be reported as a branch.
+  public class Issue_2070
+  {
+    public int CountMatches(string[] values, string prefix, int passes)
+    {
+      int count = 0;
+      for (int i = 0; i < passes; i++)
+      {
+        count += values
+          .Where(x => x.StartsWith(prefix) && x.Length > prefix.Length)
+          .Count();
+      }
+      return count;
+    }
+
+    public void Test()
+    {
+      // A match, a failure of the first condition and a failure of the second one.
+      CountMatches(new[] { "prefix_match", "other", "prefix_" }, "prefix_", 1);
+    }
+  }
 }
