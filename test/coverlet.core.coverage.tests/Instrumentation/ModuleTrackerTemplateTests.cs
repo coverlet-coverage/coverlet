@@ -269,6 +269,33 @@ namespace Coverlet.Core.Tests.Instrumentation
       });
     }
 
+    [Fact]
+    public void UnloadWaitsWhileLockFileIsHeld()
+    {
+      // Regression test for issue #2128: the mutex is not shared between sessions, so a process in
+      // another session can still hold the lock file while it writes.
+      FunctionExecutor.Run(async () =>
+      {
+        using var ctx = new TrackerContext();
+        ModuleTrackerTemplate.HitsArray = [1, 2, 3];
+
+        Task unloadTask;
+        using (new FileStream(ModuleTrackerTemplate.HitsFilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+          unloadTask = Task.Run(() => ModuleTrackerTemplate.UnloadModule(null, null));
+          await Task.Delay(2000);
+          Assert.False(unloadTask.IsCompleted);
+        }
+
+        await unloadTask;
+
+        int[] expectedHitsArray = [1, 2, 3];
+        Assert.Equal(expectedHitsArray, ReadHitsFile());
+
+        return 0;
+      });
+    }
+
     private static void WriteHitsFile(int[] hitsArray)
     {
       using var fs = new FileStream(ModuleTrackerTemplate.HitsFilePath, FileMode.Create);

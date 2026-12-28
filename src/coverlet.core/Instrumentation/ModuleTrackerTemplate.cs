@@ -112,7 +112,8 @@ namespace Coverlet.Core.Instrumentation
       // Hold the lock file exclusively for the entire write so the out-of-proc reader can detect
       // a write in progress and wait, or detect a crashed writer (the OS releases all file handles
       // on process death, making the lock visible to readers immediately).
-      // A reader may briefly hold the file shared; retry a handful of times before giving up.
+      // A reader may briefly hold the file shared, and a process in another session can hold it while
+      // it writes (the mutex is only shared within one session), so retry before giving up.
       using (FileStream lockFile = TryAcquireExclusiveLockOnFile(HitsFilePath + ".lock"))
       {
         if (lockFile == null)
@@ -168,11 +169,17 @@ namespace Coverlet.Core.Instrumentation
 
     private static FileStream TryAcquireExclusiveLockOnFile(string lockFilePath)
     {
-      for (int i = 0; i < 25; i++)
+      // 500 x 20 ms: wait about 10 seconds, the same limit the reader uses.
+      for (int i = 0; i < 500; i++)
       {
         try
         {
           return new FileStream(lockFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (DirectoryNotFoundException)
+        {
+          // Waiting does not help when the directory is missing.
+          return null;
         }
         catch (IOException)
         {
