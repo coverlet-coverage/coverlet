@@ -2363,7 +2363,19 @@ namespace Coverlet.Core.Symbols
     }
 
     // IsMatch: the text was confirmed to be equal to a constant
-    private readonly record struct StringSwitchEdge(int Path, Instruction Target, bool IsMatch);
+    private readonly struct StringSwitchEdge
+    {
+      public StringSwitchEdge(int path, Instruction target, bool isMatch)
+      {
+        Path = path;
+        Target = target;
+        IsMatch = isMatch;
+      }
+
+      public int Path { get; }
+      public Instruction Target { get; }
+      public bool IsMatch { get; }
+    }
 
     // A switch with fewer constants is lowered to plain comparisons, which are reported as they are.
     // One of the seven constants can be the empty string, which needs no confirmation.
