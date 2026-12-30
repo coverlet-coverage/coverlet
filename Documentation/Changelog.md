@@ -16,18 +16,24 @@ coverlet.MTP 10.1.2
 
 ### Fixed
 
-- Fix count branch hits on executed edges (#2117)
-- Fix await branch coverage (#2115)
-- Fix async lambda unreachable branches (#2114)
-- Fix async disposal branch detection (#2113)
-- Skip the repeated null check of a string switch (#2097) by @menes97
-- Skip the message branch of Debug.Assert with an interpolated message (#2096) by @menes97
-- Skip the compiler-generated catch flag branch in runtime-async methods (#2076) by @ShmueLior
+- Wait longer for the hits lock file when another session holds it [#2136](https://github.com/coverlet-coverage/coverlet/pull/2136) by @DokaDev
+- Skip compiler-only branches in large string switches [#2134](https://github.com/coverlet-coverage/coverlet/pull/2134) by @muhammadsubhan1212
+- Skip delegate cache branch for capturing lambdas [#2133](https://github.com/coverlet-coverage/coverlet/pull/2133) by @hemanthexe
+- Apply exclude-by-file per sequence point instead of per method [#2125](https://github.com/coverlet-coverage/coverlet/pull/2125) by @bart-vmware
+- Fix count branch hits on executed edges [#2117](https://github.com/coverlet-coverage/coverlet/pull/2117)
+- Fix await branch coverage [#2115](https://github.com/coverlet-coverage/coverlet/pull/2115)
+- Fix async lambda unreachable branches [#2114](https://github.com/coverlet-coverage/coverlet/pull/2114)
+- Fix async disposal branch detection [#2113](https://github.com/coverlet-coverage/coverlet/pull/2113)
+- Skip the generated catch dispatch switch for awaited catch blocks [#2102](https://github.com/coverlet-coverage/coverlet/pull/2102) by @ShmueLior
+- Skip the repeated null check of a string switch [#2097](https://github.com/coverlet-coverage/coverlet/pull/2097) by @menes97
+- Skip the message branch of Debug.Assert with an interpolated message [#2096](https://github.com/coverlet-coverage/coverlet/pull/2096) by @menes97
+- Avoid negative hits value (CoverageResult.Merge) [#2090](https://github.com/coverlet-coverage/coverlet/pull/2090)
+- Skip the compiler-generated catch flag branch in runtime-async methods [#2076](https://github.com/coverlet-coverage/coverlet/pull/2076) by @ShmueLior
 
 ### Maintenance
 
-- Fix (collector): render coverage reports once (#2093)
-- Parse and print coverage thresholds with the invariant culture (#2088)
+- Fix (collector): render coverage reports once [#2093](https://github.com/coverlet-coverage/coverlet/pull/2093) by akrock
+- Parse and print coverage thresholds with the invariant culture [#2088](https://github.com/coverlet-coverage/coverlet/pull/2088) by @menes97
 
 ## Release date 2026-11-15
 ### Packages
