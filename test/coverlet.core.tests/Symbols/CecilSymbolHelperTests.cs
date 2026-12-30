@@ -620,6 +620,7 @@ namespace Coverlet.Core.Tests.Symbols
     [InlineData(nameof(StringEqualitySwitch.SwitchExpression))]
     [InlineData(nameof(StringEqualitySwitch.SwitchStatement))]
     [InlineData(nameof(StringEqualitySwitch.SwitchExpressionWithTwoConstants))]
+    [InlineData(nameof(StringEqualitySwitch.SwitchExpressionWithSixConstants))]
     public void GetBranchPoints_StringSwitchLastComparison_Reported(string methodName)
     {
       // arrange
@@ -660,6 +661,36 @@ namespace Coverlet.Core.Tests.Symbols
       {
         Assert.Equal(2, points.Count(x => x.Offset == lastComparison.Offset));
       }
+    }
+
+    [Theory]
+    [InlineData(nameof(StringEqualitySwitch.SwitchExpressionWithSevenConstants))]
+    [InlineData(nameof(StringEqualitySwitch.SwitchStatementWithSevenConstants))]
+    public void GetBranchPoints_Issue2130_StringSwitch_OneBranchPerArmAndDefault(string methodName)
+    {
+      // arrange
+      TypeDefinition type = _module.Types.Single(x => x.FullName == typeof(StringEqualitySwitch).FullName);
+      MethodDefinition method = type.Methods.Single(x => x.Name == methodName);
+      Instruction[] confirmations = method.Body.Instructions.Where(x =>
+        x.OpCode.Code is Code.Brtrue or Code.Brtrue_S &&
+        x.Previous.Operand is MethodReference { Name: "op_Equality" }).ToArray();
+
+      // act
+      // Debug builds put a switch expression between two always-true jumps (ldc.i4.1; brtrue) without a source line
+      BranchPoint[] points = _cecilSymbolHelper.GetBranchPoints(method)
+        .Where(x => method.Body.Instructions.Single(i => i.Offset == x.Offset).Previous.OpCode.Code != Code.Ldc_I4_1).ToArray();
+
+      // assert
+      Assert.Equal(7, confirmations.Length);
+      Assert.Equal(8, points.Select(x => x.Ordinal).Distinct().Count());
+      Assert.All(confirmations, confirmation =>
+      {
+        BranchPoint match = Assert.Single(points, x => x.Offset == confirmation.Offset && x.Path == 1);
+        Assert.Single(points, x => x.Ordinal == match.Ordinal);
+      });
+
+      // every other jump selects the default
+      Assert.Single(points.Where(x => points.Count(y => y.Ordinal == x.Ordinal) > 1).Select(x => x.EndOffset).Distinct());
     }
 
     [Theory]

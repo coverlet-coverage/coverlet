@@ -497,6 +497,281 @@ namespace Coverlet.CoreCoverage.Tests
       }
     }
 
+    [Fact]
+    public void Issue2130_EveryArmAndDefault_AreCovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "Invalid" })
+            {
+              instance.Parse(text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.Parse), expectedBranches: 8, expectedUncovered: 0);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2130_DefaultNotTested_IsUncovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE" })
+            {
+              instance.Parse(text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.Parse), expectedBranches: 8, expectedUncovered: 1);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    // "Oaa" takes the same length and first character steps as "OFF"
+    [Fact]
+    public void Issue2130_OneArmNotTested_IsUncovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "Oaa", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "Invalid", null })
+            {
+              instance.Parse(text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.Parse), expectedBranches: 8, expectedUncovered: 1);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2130_LengthsWithGaps_AreCovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "a", "bcd", "efg", "hijk", "lmnopq", "rstuvw", "xyzabcd", "Something else" })
+            {
+              instance.LengthsWithGaps(text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.LengthsWithGaps), expectedBranches: 8, expectedUncovered: 0);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2130_TwoSwitches_AreCovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "Invalid" })
+            {
+              instance.TwoSwitches(text, "RED");
+            }
+
+            foreach (string text in new[] { "RED", "GREEN", "BLUE", "BLACK", "WHITE", "PINK", "BROWN", "Invalid" })
+            {
+              instance.TwoSwitches("OFF", text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.TwoSwitches), expectedBranches: 16, expectedUncovered: 0);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    // Six more arms and "OFF" or "NONE", no text matched, and two outcomes each for the null and the empty check
+    [Fact]
+    public void Issue2130_LabelsNullAndEmpty_AreCovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "NONE", null, "", "Invalid" })
+            {
+              instance.LabelsNullAndEmpty(text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.LabelsNullAndEmpty), expectedBranches: 12, expectedUncovered: 0);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2130_NullArmNotTested_IsUncovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "NONE", "", "Invalid" })
+            {
+              instance.LabelsNullAndEmpty(text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.LabelsNullAndEmpty), expectedBranches: 12, expectedUncovered: 1);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2130_ComparisonInDefault_IsStillReported()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            foreach (string text in new[] { "OFF", "FATAL", "ERROR", "WARN", "INFO", "DEBUG", "TRACE", "Invalid" })
+            {
+              instance.DefaultWithOwnComparison(text);
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.DefaultWithOwnComparison), expectedBranches: 10, expectedUncovered: 1);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    [Fact]
+    public void Issue2130_ShortSwitchDefaultsNotTested_AreUncovered()
+    {
+      string path = Path.GetTempFileName();
+      try
+      {
+        FunctionExecutor.Run(async (string[] pathSerialize) =>
+        {
+          await TestInstrumentationHelper.Run<Issue2130>(instance =>
+          {
+            for (int number = 0; number < 5; number++)
+            {
+              instance.IntegerAndShortStringSwitches(number, true, "a");
+              instance.IntegerAndShortStringSwitches(number, true, "b");
+              instance.IntegerAndShortStringSwitches(number, false, "c");
+              instance.IntegerAndShortStringSwitches(number, false, "d");
+            }
+
+            return Task.CompletedTask;
+          }, persistPrepareResultToFile: pathSerialize[0]);
+          return 0;
+        }, [path]);
+
+        AssertIssue2130Branches(path, nameof(Issue2130.IntegerAndShortStringSwitches), expectedBranches: 15, expectedUncovered: 2);
+      }
+      finally
+      {
+        File.Delete(path);
+      }
+    }
+
+    private static void AssertIssue2130Branches(string path, string methodName, int expectedBranches, int expectedUncovered)
+    {
+      Method method = TestInstrumentationHelper.GetCoverageResult(path).Modules.Values
+        .SelectMany(module => module.Values)
+        .SelectMany(document => document.Values)
+        .SelectMany(methods => methods)
+        .Single(entry => entry.Key.Contains($"{nameof(Issue2130)}::{methodName}("))
+        .Value;
+
+      Assert.Equal(expectedBranches, method.Branches.Count);
+      Assert.Equal(expectedUncovered, method.Branches.Count(branch => branch.Hits == 0));
+    }
+
     private static void AssertReportedBranchCoverageIsComplete(CoverageResult result, string stateMachineName, int expectedBranches = 0)
     {
       Method method = result.Modules.Values

@@ -41,5 +41,54 @@ namespace Coverlet.Core.Samples.Tests
       "a" or "b" => 1,
       _ => 3
     };
+
+    // Six constants stay a comparison chain. The last comparison is the decision
+    // between the last arm and the default arm.
+    public static int SwitchExpressionWithSixConstants(string text) => text switch
+    {
+      "OFF" => 0,
+      "FATAL" => 1,
+      "ERROR" => 2,
+      "WARN" => 3,
+      "INFO" => 4,
+      "DEBUG" => 5,
+      _ => -1
+    };
+
+    // Seven constants are looked up by hash, or by length and character, before they are compared.
+    public static int SwitchExpressionWithSevenConstants(string text) => text switch
+    {
+      "OFF" => 0,
+      "FATAL" => 1,
+      "ERROR" => 2,
+      "WARN" => 3,
+      "INFO" => 4,
+      "DEBUG" => 5,
+      "TRACE" => 6,
+      _ => -1
+    };
+
+    public static int SwitchStatementWithSevenConstants(string text)
+    {
+      switch (text)
+      {
+        case "OFF":
+          return 0;
+        case "FATAL":
+          return 1;
+        case "ERROR":
+          return 2;
+        case "WARN":
+          return 3;
+        case "INFO":
+          return 4;
+        case "DEBUG":
+          return 5;
+        case "TRACE":
+          return 6;
+        default:
+          return -1;
+      }
+    }
   }
 }
