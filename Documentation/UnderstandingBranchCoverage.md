@@ -199,6 +199,10 @@ Coverlet aligns this pattern with `text == "hello" || text == "world"` branch se
 
 String switch lowering can include a repeated null check in addition to the switch's source-level cases. Coverlet filters the recognized generated check so that exercising the switch cases does not leave an extra, impossible outcome reported as uncovered ([issue #2080](https://github.com/coverlet-coverage/coverlet/issues/2080)).
 
+#### String `switch` with seven or more constants
+
+From seven string constants the compiler looks a value up by its hash, or by its length and one character, before it compares the text. Coverlet does not report the steps of this lookup. It reports one branch per arm and one branch for the default. For full coverage, test every arm and one value that matches none of them ([issue #2130](https://github.com/coverlet-coverage/coverlet/issues/2130)).
+
 ---
 
 ## Compiler-Generated Branches

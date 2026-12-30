@@ -1566,6 +1566,8 @@ namespace Coverlet.Core.Symbols
       var instructions = methodDefinition.Body.Instructions.ToList();
       HashSet<Instruction> reachableInstructions = ComputeReachableInstructions(methodDefinition.Body);
 
+      Dictionary<Instruction, StringSwitchDispatch> stringSwitchDispatches = FindStringSwitchDispatches(instructions);
+
       bool isAsyncStateMachineMoveNext = IsMoveNextInsideAsyncStateMachine(methodDefinition);
       bool isRuntimeAsyncMethod = IsRuntimeAsyncMethod(methodDefinition);
       bool isMoveNextInsideAsyncStateMachineProlog = isAsyncStateMachineMoveNext && IsMoveNextInsideAsyncStateMachineProlog(methodDefinition);
@@ -1592,6 +1594,13 @@ namespace Coverlet.Core.Symbols
           if (skipSecondBranch)
           {
             skipSecondBranch = false;
+            continue;
+          }
+
+          if (stringSwitchDispatches.TryGetValue(instruction, out StringSwitchDispatch stringSwitchDispatch))
+          {
+            SequencePoint switchSeqPt = FindClosestInstructionWithSequencePoint(methodDefinition.Body, instruction).Maybe(i => methodDefinition.DebugInformation.GetSequencePoint(i));
+            BuildPointsForStringSwitch(list, stringSwitchDispatch, instruction, switchSeqPt, ref ordinal, reachableInstructions.Contains(instruction));
             continue;
           }
 
@@ -2328,6 +2337,307 @@ namespace Coverlet.Core.Symbols
         instructions.Exists(other => other != instruction &&
           other.OpCode.FlowControl == FlowControl.Cond_Branch &&
           other.Operand == target);
+    }
+
+    // https://github.com/coverlet-coverage/coverlet/issues/2130
+    // From seven string constants the compiler no longer compares them one after another. It first
+    // selects a candidate by hash (Debug) or by length and one character (Release), and then confirms it:
+    //
+    //   call    ComputeStringHash          |  call    String::get_Length
+    //   stloc   key                        |  stloc   key
+    //   ldloc   key; ldc <hash>; beq ...   |  ldloc   key; ldc 3; sub; switch (...)
+    //                                      |  ldloc   text; ldc 0; call String::get_Chars; stloc key; ...
+    //   ldloc   text; ldstr "OFF"; call String::op_Equality
+    //   brtrue  <arm>
+    //   br      <default>
+    //
+    // Only two kinds of outcome exist in the source: an arm was selected, or the default was. The jumps
+    // between the steps of the lookup are not reported. All jumps to one destination share one ordinal, so
+    // they are counted as one branch: it is covered when any of them was taken, and uncovered when none was.
+    private sealed class StringSwitchDispatch
+    {
+      public Instruction Default { get; set; }
+      public int Confirmations { get; set; }
+      public Dictionary<Instruction, List<StringSwitchEdge>> Branches { get; } = [];
+      public Dictionary<(bool isMatch, Instruction destination), uint> Ordinals { get; } = [];
+    }
+
+    // IsMatch: the text was confirmed to be equal to a constant
+    private readonly struct StringSwitchEdge
+    {
+      public StringSwitchEdge(int path, Instruction target, bool isMatch)
+      {
+        Path = path;
+        Target = target;
+        IsMatch = isMatch;
+      }
+
+      public int Path { get; }
+      public Instruction Target { get; }
+      public bool IsMatch { get; }
+    }
+
+    // A switch with fewer constants is lowered to plain comparisons, which are reported as they are.
+    // One of the seven constants can be the empty string, which needs no confirmation.
+    private const int MinimumStringSwitchConfirmations = 6;
+
+    private static Dictionary<Instruction, StringSwitchDispatch> FindStringSwitchDispatches(List<Instruction> instructions)
+    {
+      var dispatches = new Dictionary<Instruction, StringSwitchDispatch>();
+      Dictionary<Instruction, int> incomingBranches = null;
+
+      foreach (Instruction instruction in instructions)
+      {
+        if (!IsStringSwitchKeyComputation(instruction))
+          continue;
+
+        incomingBranches ??= CountIncomingBranches(instructions);
+        if (!TryReadStringSwitchDispatch(instruction, incomingBranches, out StringSwitchDispatch dispatch))
+          continue;
+
+        foreach (Instruction branch in dispatch.Branches.Keys)
+        {
+          dispatches[branch] = dispatch;
+        }
+      }
+
+      return dispatches;
+    }
+
+    private static bool IsStringSwitchKeyComputation(Instruction instruction) =>
+      instruction.OpCode.FlowControl == FlowControl.Call && instruction.Operand is MethodReference method &&
+      (method.Name == "ComputeStringHash" || (method.Name == "get_Length" && method.DeclaringType.FullName == "System.String"));
+
+    private static Dictionary<Instruction, int> CountIncomingBranches(List<Instruction> instructions)
+    {
+      var incomingBranches = new Dictionary<Instruction, int>();
+      foreach (Instruction branch in instructions.Where(x => x.OpCode.FlowControl == FlowControl.Cond_Branch))
+      {
+        foreach (Instruction target in GetBranchTargets(branch))
+        {
+          Instruction destination = FollowUnconditionalBranches(target);
+          if (destination is null)
+            continue;
+
+          incomingBranches.TryGetValue(destination, out int count);
+          incomingBranches[destination] = count + 1;
+        }
+      }
+
+      return incomingBranches;
+    }
+
+    // The index of a target is the path of the branch point: 0 is the fall-through
+    private static List<Instruction> GetBranchTargets(Instruction branch)
+    {
+      var targets = new List<Instruction> { branch.Next };
+      if (branch.Operand is Instruction target)
+        targets.Add(target);
+      else if (branch.Operand is Instruction[] switchTargets)
+        targets.AddRange(switchTargets);
+
+      return targets;
+    }
+
+    private static Instruction FollowUnconditionalBranches(Instruction instruction)
+    {
+      var visited = new HashSet<Instruction>();
+      while (instruction?.OpCode.Code is Code.Br or Code.Br_S && instruction.Operand is Instruction target && visited.Add(instruction))
+      {
+        instruction = target;
+      }
+
+      return instruction;
+    }
+
+    private static bool TryReadStringSwitchDispatch(Instruction keyComputation, Dictionary<Instruction, int> incomingBranches, out StringSwitchDispatch dispatch)
+    {
+      dispatch = new StringSwitchDispatch();
+
+      if (!TryGetStoredLocalIndex(keyComputation.Next, out int keyIndex))
+        return false;
+
+      // The text is an argument, a local, or a field of a state machine
+      Instruction loadText = keyComputation.Previous;
+      if (loadText?.OpCode.Code == Code.Ldfld)
+        loadText = loadText.Previous;
+
+      if (loadText is null || !TrySkipTextLoad(loadText, loadText, out Instruction afterLoad) || afterLoad != keyComputation)
+        return false;
+
+      ReadNullCheck(loadText, incomingBranches, dispatch);
+
+      var pending = new Stack<(Instruction start, int keyIndex)>();
+      pending.Push((keyComputation.Next.Next, keyIndex));
+      while (pending.Count > 0)
+      {
+        (Instruction start, int currentKey) = pending.Pop();
+        if (!TryReadStringSwitchStep(start, loadText, ref currentKey, out Instruction branch, out bool isConfirmation) ||
+            dispatch.Branches.ContainsKey(branch))
+        {
+          return false;
+        }
+
+        var edges = new List<StringSwitchEdge>();
+        List<Instruction> targets = GetBranchTargets(branch);
+        int matchPath = !isConfirmation ? -1 : IsBranchOnFalse(branch) ? 0 : 1;
+        for (int path = 0; path < targets.Count; path++)
+        {
+          if (path == matchPath)
+          {
+            edges.Add(new StringSwitchEdge(path, targets[path], true));
+            continue;
+          }
+
+          Instruction destination = FollowUnconditionalBranches(targets[path]);
+          if (destination is null)
+            return false;
+
+          // A step of the lookup is entered from one place. The default is entered from many, so a
+          // comparison written at the start of the default arm is not mistaken for another step.
+          int destinationKey = currentKey;
+          if (incomingBranches[destination] == 1 && TryReadStringSwitchStep(destination, loadText, ref destinationKey, out _, out _))
+          {
+            pending.Push((destination, currentKey));
+            continue;
+          }
+
+          edges.Add(new StringSwitchEdge(path, destination, false));
+          if (isConfirmation)
+          {
+            dispatch.Default ??= destination;
+            if (dispatch.Default != destination)
+              return false;
+          }
+        }
+
+        if (isConfirmation)
+          dispatch.Confirmations++;
+
+        dispatch.Branches.Add(branch, edges);
+      }
+
+      return dispatch.Default is not null && dispatch.Confirmations >= MinimumStringSwitchConfirmations;
+    }
+
+    // String.Length needs a null check in front of it: `ldloc text; brfalse <default>`
+    private static void ReadNullCheck(Instruction loadText, Dictionary<Instruction, int> incomingBranches, StringSwitchDispatch dispatch)
+    {
+      Instruction nullCheck = loadText.Previous;
+      if (nullCheck is null || !IsBranchOnFalse(nullCheck) || !incomingBranches.TryGetValue(loadText, out int count) || count != 1)
+        return;
+
+      Instruction checkedLoad = nullCheck.Previous;
+      if (checkedLoad?.OpCode.Code == Code.Ldfld)
+        checkedLoad = checkedLoad.Previous;
+
+      if (checkedLoad is null || !TrySkipTextLoad(checkedLoad, loadText, out Instruction afterLoad) || afterLoad != nullCheck)
+        return;
+
+      dispatch.Branches.Add(nullCheck, [new StringSwitchEdge(1, FollowUnconditionalBranches((Instruction)nullCheck.Operand), false)]);
+    }
+
+    // Reads one step of the lookup, which ends with a conditional branch:
+    //   ldloc text; ldstr <constant>; call String::op_Equality; brtrue            (confirmation)
+    //   [ldloc text; ldc <index>; call String::get_Chars; stloc key;] ldloc key; [ldc <value>; [sub;]] <branch>
+    private static bool TryReadStringSwitchStep(Instruction start, Instruction loadText, ref int keyIndex, out Instruction branch, out bool isConfirmation)
+    {
+      branch = null;
+      isConfirmation = false;
+
+      Instruction current = SkipNops(start);
+      if (TrySkipTextLoad(current, loadText, out Instruction afterLoad))
+      {
+        if (afterLoad?.OpCode.Code == Code.Ldstr)
+        {
+          branch = afterLoad.Next?.Next;
+          isConfirmation = true;
+          return IsStringCall(afterLoad.Next, "op_Equality") && branch?.OpCode.Code is Code.Brtrue or Code.Brtrue_S or Code.Brfalse or Code.Brfalse_S;
+        }
+
+        if (!IsInt32Constant(afterLoad) || !IsStringCall(afterLoad.Next, "get_Chars") || !TryGetStoredLocalIndex(afterLoad.Next.Next, out keyIndex))
+          return false;
+
+        current = SkipNops(afterLoad.Next.Next.Next);
+      }
+
+      if (current is null || !TryGetLocalIndex(current, isAddress: false, out int comparedIndex) || comparedIndex != keyIndex)
+        return false;
+
+      current = current.Next;
+      if (IsInt32Constant(current))
+      {
+        current = current.Next;
+        if (current?.OpCode.Code == Code.Sub)
+          current = current.Next;
+      }
+
+      branch = current;
+      return branch?.OpCode.FlowControl == FlowControl.Cond_Branch;
+    }
+
+    private static bool TrySkipTextLoad(Instruction instruction, Instruction loadText, out Instruction next)
+    {
+      next = null;
+      if (instruction is null || !IsArgumentOrLocalLoad(instruction) ||
+          instruction.OpCode != loadText.OpCode || !Equals(instruction.Operand, loadText.Operand))
+      {
+        return false;
+      }
+
+      next = instruction.Next;
+      if (loadText.Next?.OpCode.Code != Code.Ldfld)
+        return next?.OpCode.Code != Code.Ldfld;
+
+      if (next?.OpCode.Code != Code.Ldfld || ((FieldReference)next.Operand).FullName != ((FieldReference)loadText.Next.Operand).FullName)
+        return false;
+
+      next = next.Next;
+      return true;
+    }
+
+    private static Instruction SkipNops(Instruction instruction)
+    {
+      while (instruction?.OpCode.Code == Code.Nop)
+      {
+        instruction = instruction.Next;
+      }
+
+      return instruction;
+    }
+
+    private static bool IsStringCall(Instruction instruction, string methodName) =>
+      instruction?.OpCode.FlowControl == FlowControl.Call && instruction.Operand is MethodReference method &&
+      method.Name == methodName && method.DeclaringType.FullName == "System.String";
+
+    private static bool IsInt32Constant(Instruction instruction) =>
+      instruction?.OpCode.Code is Code.Ldc_I4 or Code.Ldc_I4_S or Code.Ldc_I4_M1 or Code.Ldc_I4_0 or Code.Ldc_I4_1 or Code.Ldc_I4_2 or
+        Code.Ldc_I4_3 or Code.Ldc_I4_4 or Code.Ldc_I4_5 or Code.Ldc_I4_6 or Code.Ldc_I4_7 or Code.Ldc_I4_8;
+
+    private static void BuildPointsForStringSwitch(List<BranchPoint> list, StringSwitchDispatch dispatch, Instruction branch,
+        SequencePoint sequencePoint, ref uint ordinal, bool branchInstructionReachable)
+    {
+      foreach (StringSwitchEdge edge in dispatch.Branches[branch])
+      {
+        if (!dispatch.Ordinals.TryGetValue((edge.IsMatch, edge.Target), out uint edgeOrdinal))
+        {
+          edgeOrdinal = ordinal++;
+          dispatch.Ordinals.Add((edge.IsMatch, edge.Target), edgeOrdinal);
+        }
+
+        List<int> pathOffsetList = GetBranchPath(GetBranchTargets(branch)[edge.Path]);
+        list.Add(new BranchPoint
+        {
+          StartLine = sequencePoint.Maybe(x => x.StartLine, -1),
+          Document = sequencePoint.Maybe(x => x.Document.Url),
+          Offset = branch.Offset,
+          Ordinal = edgeOrdinal,
+          Path = edge.Path,
+          OffsetPoints = pathOffsetList.GetRange(0, pathOffsetList.Count - 1),
+          EndOffset = pathOffsetList.Last(),
+          IsReachable = branchInstructionReachable
+        });
+      }
     }
 
     // https://github.com/coverlet-coverage/coverlet/issues/2087
