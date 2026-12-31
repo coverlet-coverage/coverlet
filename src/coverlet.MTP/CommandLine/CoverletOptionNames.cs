@@ -16,6 +16,7 @@ internal static class CoverletOptionNames
   public const string SingleHit = "coverlet-single-hit";
   public const string IncludeTestAssembly = "coverlet-include-test-assembly";
   public const string SkipAutoProps = "coverlet-skip-auto-props";
+  public const string DeterministicReport = "coverlet-deterministic-report";
   public const string DoesNotReturnAttribute = "coverlet-does-not-return-attribute";
   public const string ExcludeAssembliesWithoutSources = "coverlet-exclude-assemblies-without-sources";
   public const string Threshold = "coverlet-threshold";

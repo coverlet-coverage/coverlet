@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Xml.Linq;
 using Coverlet.Core;
 using Coverlet.Tests.Utils;
-using Newtonsoft.Json;
 using Xunit;
 
 namespace Coverlet.Integration.Tests
@@ -38,7 +37,7 @@ namespace Coverlet.Integration.Tests
       _testMember = _type.GetField("test", BindingFlags.Instance | BindingFlags.NonPublic);
     }
 
-    private void CreateDeterministicTestPropsFile()
+    private void CreateDeterministicTestPropsFile(string packageName)
     {
       string propsFile = Path.Combine(_testProjectPath, PropsFileName);
       File.Delete(propsFile);
@@ -47,8 +46,8 @@ namespace Coverlet.Integration.Tests
       deterministicTestProps.Add(
               new XElement("Project",
                   new XElement("PropertyGroup",
-                      new XElement("coverletMsbuildVersion", GetPackageVersion("*msbuild*.nupkg")),
-                      new XElement("coverletCollectorsVersion", GetPackageVersion("*collector*.nupkg")))));
+                      new XElement("coverletVersion", GetPackageVersion($"{packageName}.*.nupkg")),
+                      new XElement("packageName", packageName))));
 
       string csprojPath = Path.Combine(_testProjectPath, "coverlet.integration.determisticbuild.csproj");
       XElement csproj = XElement.Load(csprojPath)!;
@@ -78,7 +77,7 @@ namespace Coverlet.Integration.Tests
         string reportFilePath = "";
         foreach (string coverageFile in Directory.GetFiles(GetReportDirectory(standardOutput, reportName), reportName, SearchOption.AllDirectories))
         {
-          Classes? document = JsonConvert.DeserializeObject<Modules>(File.ReadAllText(coverageFile))?.Document("DeepThought.cs");
+          Classes? document = DeserializeCoverage(File.ReadAllText(coverageFile))?.Document("DeepThought.cs");
           if (document is not null)
           {
             document.Class("Coverlet.Integration.DeterministicBuild.DeepThought")
@@ -114,7 +113,7 @@ namespace Coverlet.Integration.Tests
 
       string testResultPath = Path.Join(_testResultsPath, $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}");
       string logFilename = $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}.binlog";
-      CreateDeterministicTestPropsFile();
+      CreateDeterministicTestPropsFile("coverlet.msbuild");
 
       DotnetCli($"build -c {_buildConfiguration} -f {_buildTargetFramework} -bl:build.{logFilename} /p:DeterministicSourcePaths=true", out string buildOutput, out string buildError, _testProjectPath);
       if (!string.IsNullOrEmpty(buildError))
@@ -164,7 +163,7 @@ namespace Coverlet.Integration.Tests
 
       string testResultPath = Path.Join(_testResultsPath, $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}");
       string logFilename = $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}.binlog";
-      CreateDeterministicTestPropsFile();
+      CreateDeterministicTestPropsFile("coverlet.msbuild");
 
       DotnetCli($"build -c {_buildConfiguration} -f {_buildTargetFramework} -bl:build.{logFilename} --verbosity normal /p:DeterministicSourcePaths=true", out string buildOutput, out string buildError, _testProjectPath);
       if (!string.IsNullOrEmpty(buildError))
@@ -217,7 +216,7 @@ namespace Coverlet.Integration.Tests
       string testLogFilesPath = Path.Join(_testResultsPath, $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}", "log");
       string logFilename = $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}.binlog";
 
-      CreateDeterministicTestPropsFile();
+      CreateDeterministicTestPropsFile("coverlet.collector");
       DeleteLogFiles(testLogFilesPath);
       DeleteCoverageFiles(testResultPath);
 
@@ -277,7 +276,7 @@ namespace Coverlet.Integration.Tests
       string testLogFilesPath = Path.Join(_testResultsPath, $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}", "log");
       string logFilename = $"{TestContext.Current.TestClass?.TestClassName}.{TestContext.Current.TestMethod?.MethodName}.binlog";
 
-      CreateDeterministicTestPropsFile();
+      CreateDeterministicTestPropsFile("coverlet.collector");
       DeleteLogFiles(testLogFilesPath);
       DeleteCoverageFiles(testResultPath);
 

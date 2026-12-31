@@ -401,7 +401,7 @@ internal sealed class CoverageConfiguration
   /// Gets whether to generate deterministic reports.
   /// </summary>
   public bool DeterministicReport =>
-    GetBoolOptionWithDefault("coverlet-deterministic-report", _configFileSettings?.DeterministicReport ?? false);
+    GetBoolOptionWithDefault(CoverletOptionNames.DeterministicReport, _configFileSettings?.DeterministicReport ?? false);
 
   /// <summary>
   /// Gets the test assembly path.
